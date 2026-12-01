@@ -22,9 +22,17 @@ cargo build --release
 cargo run --release
 ```
 
-The resulting binary will be placed in `target/release/witchs-trial` (or `witchs-trial.exe` on Windows). All `assets/` (maps, tilesets, sprites, and audio) are embedded directly into the executable via `include_dir`, so the binary runs standalone without requiring an external `assets/` folder next to it (though local disk files take priority if present). Configuration is saved to `settings.cfg` beside the executable.
+The resulting binary will be placed in `target/release/witchs-trial` (or `witchs-trial.exe` on Windows). All `assets/` (maps, tilesets, sprites, 2 looping music tracks, and 12 `.wav` SFX files backing 14 `SfxEvent` cues) are embedded directly into the executable via `include_dir`, with `build.rs` (`cargo:rerun-if-changed=assets`) ensuring edits re-trigger embedding on rebuild. The binary runs standalone without requiring an external `assets/` folder next to it (local disk files still take priority if present), and configuration is saved to `settings.cfg` beside the executable.
 
 ## Automated GitHub Releases
 
 Automated multi-platform standalone binaries (paired with `LICENSE` and `CREDITS.txt`) are published via GitHub Actions on tag pushes matching `v*`.
 Each release includes SHA256 checksums and automatically generated release notes detailing changes between tags.
+
+### Running Release Archives on macOS
+
+Because GitHub Release archives are not Apple-notarized, clear the Gatekeeper quarantine attribute and ensure executable permissions after unpacking:
+
+```bash
+xattr -dr com.apple.quarantine ./witchs-trial && chmod +x ./witchs-trial
+```

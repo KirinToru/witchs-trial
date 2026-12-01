@@ -48,10 +48,10 @@ The engine is structured into six modular subsystems:
 ### Subsystems Breakdown
 
 1. `engine`:
-   - `WgpuRenderer`: Hardware-accelerated 2D quad and textured sprite batch renderer built on `wgpu`.
+   - `WgpuRenderer`: Hardware-accelerated 2D quad and textured sprite batch renderer built on `wgpu`. Optimizes GPU uploads via `should_upload_camera_uniform` (skipping redundant `camera_buffer` writes when viewport dimensions are unchanged), acquires the swapchain frame before writing `vertex_buffer`, handles full `CurrentSurfaceTexture` recovery (`Outdated`/`Lost`/`Timeout`/`Occluded`), and polls non-blockingly (`wgpu::PollType::Poll`).
    - `PsxUniforms` & `psx_post.wgsl`: Fullscreen post-processing pass applying authentic 15-bit RGB555 color quantization, 4x4 ordered Bayer dithering, soft scanlines, and subtle corner vignette over the rendered world and menu. Bypassed completely when disabled.
-   - `AudioSystem`: Disk-and-embedded audio engine built on `rodio 0.23.0` (`wav`/`vorbis`), streaming looping music (`Menu`, `Level`) with pause control, caching 12 `SfxEvent` cues in memory with per-event cooldowns, and falling back silently when no audio hardware is present.
-   - `assets`: Hybrid resource loader powered by `include_dir`, embedding the entire `assets/` tree into the binary while checking disk overrides relative to CWD and executable location first.
+   - `AudioSystem`: Disk-and-embedded audio engine built on `rodio 0.23.0` (`wav`/`vorbis`), streaming looping music (`Menu`, `Level`) via `Decoder::new_looped` with pause control, supporting 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), and falling back silently when no audio hardware is present.
+   - `assets` & `build.rs`: Hybrid resource loader powered by `include_dir`, embedding the entire `assets/` tree into the binary while checking disk overrides relative to CWD and executable location first (`build.rs` emits `cargo:rerun-if-changed=assets`).
    - `InputState`: Bitmask-driven keyboard state tracking single-frame edges and continuous presses.
    - `TimeAccumulator`: Fixed-timestep accumulator ensuring deterministic physics simulation at configurable frequencies (and safely resetting in Menu, Pause, and Dynamic mode).
    - `FrameLimiter`: Precision sleep and busy-spin frame rate limiter matching monitor refresh rate or custom FPS caps.
@@ -59,7 +59,7 @@ The engine is structured into six modular subsystems:
    - `DebugFont`: Built-in bitmap font generator for diagnostic overlays and HUD telemetry.
 
 2. `game`:
-   - Coordinates active map data, player entity, pushable crates, camera follow tracking, and HUD diagnostics.
+   - Coordinates active map data, player entity, pushable crates, camera follow tracking, interactive notes (`active_note`, `nearby_note`, `render_note_overlay` with optional `assets/ui/note_paper.png` override and clean simulation pause while reading), and HUD diagnostics.
    - Manages level lifecycle: initial spawn, checkpoints, bottom pit death, victory exit trigger, and death fade transitions.
    - Updates crates first via `PushableBox::update_all`, then updates the player via `Player::update`.
    - Separates world rendering batches (subject to PSX post-processing) from UI rendering batches (F3 diagnostic HUD rendered crisp).
@@ -78,6 +78,7 @@ The engine is structured into six modular subsystems:
    - Dynamic tileset resolution mapping arbitrary GIDs to texture UV atlas coordinates.
    - Horizontal collider merging algorithm combining adjacent solid tiles, platforms, and ice surfaces into consolidated AABB bars.
    - Decodes tile rotation flags (horizontal flip, vertical flip, diagonal flip) and transforms rotated spike hitboxes.
+   - Parses interactive note objects (`NoteObject`) via `extract_note_objects` (decoding XML entities and converting Tile Object bottom-left Y coordinates) and wraps display lines with `wrap_note_text`.
 
 6. `menu`:
    - Keyboard-driven UI supporting Main, Map Select, Settings, Pause, and Level Complete screens.
@@ -139,4 +140,4 @@ To build and open the interactive documentation in your default browser:
 cargo doc --document-private-items --no-deps --open
 ```
 
-The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 58 headless unit tests across all subsystems.
+The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 64 headless unit tests across all subsystems (engine: 4, map: 9, menu: 13, physics: 4, player: 34).

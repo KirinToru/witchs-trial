@@ -14,7 +14,8 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 - Classic PlayStation 1 (PSX) post-processing shader: 15-bit RGB555 color quantization, 4x4 ordered Bayer dithering, soft scanlines, and subtle corner vignette, with an in-game toggle in Settings.
 - Sub-stepped discrete AABB collision detection and merged horizontal collider generation to prevent ghost vertex snagging.
 - Custom rendering pipeline built on `wgpu`, supporting Vulkan, DirectX 12, Metal, and OpenGL.
-- Disk-and-embedded audio subsystem powered by `rodio 0.23.0` (`wav`/`vorbis`), supporting looping menu/level music with pause control, cached SFX triggers with per-event cooldowns, independent `Music Volume` / `SFX Volume` sliders (0-100%), and silent headless fallback.
+- Disk-and-embedded audio subsystem powered by `rodio 0.23.0` (`wav`/`vorbis`), supporting looping menu/level music via `Decoder::new_looped` with pause control, 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), independent `Music Volume` / `SFX Volume` sliders (0-100%), and silent headless fallback.
+- Interactive in-world notes (`NoteObject`) parsed from Tiled `<objectgroup>` layers: approach and press `W` to read while cleanly pausing simulation (supporting optional `assets/ui/note_paper.png` override).
 - Standalone single-executable distribution via `include_dir`: all `assets/` are compiled directly into the binary with optional local disk override support and `settings.cfg` stored alongside the executable.
 - Fixed-timestep physics simulation with configurable tick rates (30 Hz to 300 Hz) and sub-frame interpolation, alongside dynamic timestep mode.
 - Full keyboard navigation across Main, Map Select, Settings, Pause, and Level Complete screens.
@@ -24,21 +25,23 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 | Key | Action |
 | --- | --- |
 | `A` / `D` or `Left` / `Right` | Move Left / Right |
-| `Space` | Jump / Wall Jump / Bunny Hop |
+| `Space` | Jump / Wall Jump / Bunny Hop / Close open note |
 | `Shift` | Air Dash |
 | `S` or `Down` | Drop through one-way platforms |
-| `W` or `Up` | Interact with checkpoints and level exit |
+| `W` | Interact with checkpoints, open/close notes, and navigate up in menus |
+| `Up` | Navigate up in menus |
+| `Enter` | Confirm menu selection / Close open note |
 | `R` | Respawn / Hold to restart level |
 | `F3` | Toggle Diagnostic HUD and collider overlays |
 | `F4` | Quick cycle window mode (Windowed, Borderless, Exclusive) |
-| `Esc` | Pause / Back to menu |
+| `Esc` | Pause / Close open note / Back to menu |
 
 ## Testing and Code Quality
 
 The project enforces strict code quality and unit test coverage adhering to the 1-test-per-file standard:
 
 ```bash
-# Run all 64 unit tests
+# Run all 64 unit tests (engine: 4, map: 9, menu: 13, physics: 4, player: 34)
 cargo test
 
 # Run strict linter checks

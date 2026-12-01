@@ -15,7 +15,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 
 2. **The Beast Form**:
    - Activated upon touching the Moon collectible item.
-   - Augmented horizontal movement (+25% speed, +10% jump height).
+   - Augmented movement and jump capabilities (+40% horizontal speed, +25% jump velocity impulse, +35% dash speed to 810 px/s, and +50% dash duration to 0.30s).
    - Wall sticking allows gripping walls indefinitely.
    - Spike immunity buffer: on spike contact, rather than dying, reverts to Witch form with 2.0s invulnerability (i-frames) and knockback impulse.
 
@@ -29,19 +29,27 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
    - Realistic friction slide deceleration: releasing the push key allows the crate to smoothly coast and decelerate under ground or ice friction.
    - Crates safely land on lethal spikes without taking damage, serving as movable stepping blocks.
 
+5. **Interactive Notes (`NoteObject`)**:
+   - Readable instructional panels placed in Tiled `<objectgroup>` layers.
+   - Standing near a note displays a `[W]` world prompt above it; pressing `W` opens the centered note panel and pauses simulation timers and movement cleanly.
+   - Press `W`, `Space`, `Enter`, or `Esc` to close the panel and resume play.
+   - Renders with optional `assets/ui/note_paper.png` if provided, or falls back to a dark translucent panel matching the Pause screen.
+
 ## Controls
 
 | Key | Action |
 | --- | --- |
 | `A` / `D` or `Left` / `Right` | Move Left / Right |
-| `Space` | Jump / Wall Jump / Bunny Hop |
+| `Space` | Jump / Wall Jump / Bunny Hop / Close open note |
 | `Shift` | Air Dash |
 | `S` or `Down` | Drop through one-way platforms |
-| `W` or `Up` | Interact with checkpoints and level exit |
+| `W` | Interact with checkpoints, open/close notes, and navigate up in menus |
+| `Up` | Navigate up in menus |
+| `Enter` | Confirm menu selection / Close open note |
 | `R` | Respawn / Hold to restart level |
 | `F3` | Toggle Diagnostic HUD and collider overlays |
 | `F4` | Quick cycle window mode (Windowed, Borderless, Exclusive) |
-| `Esc` | Pause / Back to menu |
+| `Esc` | Pause / Close open note / Back to menu |
 
 ## Settings and Configuration
 
