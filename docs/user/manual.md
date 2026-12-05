@@ -37,7 +37,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 
 5. **Interactive Notes (`NoteObject`) & Checkpoints**:
    - Readable instructional panels placed in Tiled `<objectgroup>` layers.
-   - Standing near a note or checkpoint displays a `[W]` world prompt above it; pressing `W` near a note opens the centered note panel and pauses simulation timers cleanly, while pressing `W` near a checkpoint sets the respawn point.
+   - Standing near a note or checkpoint displays a `[W]` world prompt above it; pressing `W` near a note opens the centered note panel and pauses simulation timers cleanly, while pressing `W` near a checkpoint sets the respawn point and saves the current form (Witch or The Beast) for subsequent respawns.
    - Press `W`, `Space`, `Enter`, or `Esc` to close the panel and resume play.
    - Renders with optional `assets/ui/note_paper.png` if provided, or falls back to a dark translucent panel matching the Pause screen.
 

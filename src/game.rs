@@ -153,8 +153,10 @@ impl Game {
 
     //------------[Full level restart]-------------------
     pub fn full_restart(&mut self) {
-        self.player.reset(self.map.initial_spawn_pos);
+        // Full restart clears checkpoint state back to Witch form at initial spawn
+        self.player.checkpoint_form = crate::player::PlayerForm::Witch;
         self.player.checkpoint_pos = self.map.initial_spawn_pos;
+        self.player.reset(self.map.initial_spawn_pos);
         for krate in &mut self.crates {
             krate.reset();
         }

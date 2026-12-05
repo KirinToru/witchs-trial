@@ -51,6 +51,7 @@ pub struct Player {
     pub invuln_timer: f32,
     pub knockback_lock_timer: f32,
     pub checkpoint_pos: Vec2,
+    pub checkpoint_form: PlayerForm,
     pub walled_left: bool,
     pub walled_right: bool,
     pub last_wall_dir: Option<i8>,
@@ -101,6 +102,7 @@ impl Player {
             invuln_timer: 0.0,
             knockback_lock_timer: 0.0,
             checkpoint_pos: spawn_pos,
+            checkpoint_form: PlayerForm::Witch,
             walled_left: false,
             walled_right: false,
             last_wall_dir: None,
@@ -157,7 +159,8 @@ impl Player {
         self.ice_jump_active = false;
         self.state = PlayerState::Idle;
         self.dead = false;
-        self.form = PlayerForm::Witch;
+        // Restore form saved at the active checkpoint (Witch or Beast)
+        self.form = self.checkpoint_form;
         self.invuln_timer = 0.0;
         self.knockback_lock_timer = 0.0;
         self.walled_left = false;
@@ -324,14 +327,20 @@ impl Player {
                     match item.kind {
                         InteractiveKind::SpawnPoint => {
                             self.checkpoint_pos = item.pos;
+                            self.checkpoint_form = self.form;
                             self.status_message = Some("Spawn Point Registered".to_string());
                             self.status_timer = 2.0;
                         }
                         InteractiveKind::Checkpoint => {
-                            if !item.activated || self.checkpoint_pos != item.pos {
+                            // Save position and current form (Witch or Beast) and chime when either changes
+                            if !item.activated
+                                || self.checkpoint_pos != item.pos
+                                || self.checkpoint_form != self.form
+                            {
                                 self.pending_sfx.push(SfxEvent::Checkpoint);
                             }
                             self.checkpoint_pos = item.pos;
+                            self.checkpoint_form = self.form;
                             item.activated = true;
                             self.status_message = Some("Checkpoint Activated!".to_string());
                             self.status_timer = 2.5;

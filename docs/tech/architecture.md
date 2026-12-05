@@ -60,7 +60,7 @@ The engine is structured into six modular subsystems:
 
 2. `game`:
    - Coordinates active map data, player entity, pushable crates, camera follow tracking, interactive notes (`active_note`, `nearby_note`, `render_note_overlay` with optional `assets/ui/note_paper.png` override and clean simulation pause while reading), nearby checkpoint `[W]` prompts (`nearby_checkpoint`, shared `draw_interact_badge`), and compact dynamically-sized F3 HUD diagnostics (`measure_debug_text` at `0.60` scale).
-   - Manages level lifecycle: initial spawn, checkpoints, bottom pit death, victory exit trigger, and death fade transitions.
+   - Manages level lifecycle: initial spawn, checkpoints (persisting both position and active Witch/Beast form across respawns while resetting to Witch on full restart), bottom pit death, victory exit trigger, and death fade transitions.
    - Updates crates first via `PushableBox::update_all`, then updates the player via `Player::update`.
    - Separates world rendering batches (subject to PSX post-processing) from UI rendering batches (F3 diagnostic HUD rendered crisp).
 
@@ -141,4 +141,4 @@ To build and open the interactive documentation in your default browser:
 cargo doc --document-private-items --no-deps --open
 ```
 
-The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 69 headless unit tests across all subsystems (engine: 4, map: 9, menu: 13, physics: 5, player: 38).
+The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 70 headless unit tests across all subsystems (engine: 4, map: 9, menu: 13, physics: 5, player: 39).

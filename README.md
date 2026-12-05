@@ -43,7 +43,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 The project enforces strict code quality and unit test coverage adhering to the 1-test-per-file standard:
 
 ```bash
-# Run all 69 unit tests (engine: 4, map: 9, menu: 13, physics: 5, player: 38)
+# Run all 70 unit tests (engine: 4, map: 9, menu: 13, physics: 5, player: 39)
 cargo test
 
 # Run strict linter checks
