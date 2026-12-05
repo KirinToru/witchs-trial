@@ -32,3 +32,6 @@ mod test_player_audio_events_emitted;
 mod test_crate_dash_single_sfx_near_wall;
 mod test_box_push_and_jump_no_teleport;
 mod test_crate_push_sfx_emitted_only_when_moving;
+mod test_walk_run_and_push_animation_states;
+mod test_jump_prep_ground_vs_wall_jump;
+mod test_spritesheet_uv_heterochromia_and_idle_blink;

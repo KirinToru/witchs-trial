@@ -332,6 +332,10 @@ impl TmxMap {
         // Render tile visuals placed via Tiled note objects
         for note in &self.notes {
             if let Some(visual) = &note.visual {
+                // Functional tiles (ts_main) on note objects are hidden unless debug is on
+                if visual.tileset == TilesetKind::Main && !show_debug_tiles {
+                    continue;
+                }
                 let note_box = AABB::from_pos_size(note.pos, note.size);
                 if view_box.overlaps(&note_box) {
                     let tex = self.tileset_texture(visual.tileset);
@@ -350,23 +354,25 @@ impl TmxMap {
             }
         }
 
-        // Render unactivated Moon collectible items
-        let (moon_u0, moon_u1, moon_v0, moon_v1) = calc_tile_uv(1, 8.0, 8.0);
-        for item in &self.interactives {
-            if item.kind == InteractiveKind::Moon && !item.activated {
-                let item_box = AABB::from_pos_size(item.pos, item.size);
-                if view_box.overlaps(&item_box) {
-                    renderer.draw_texture_rect_rotated(
-                        item.pos,
-                        item.size,
-                        0.0,
-                        Vec2::ONE,
-                        Vec2::new(moon_u0, moon_v0),
-                        Vec2::new(moon_u1, moon_v1),
-                        self.main_texture.id,
-                        &self.main_texture.bind_group,
-                        [1.0, 1.0, 1.0, 1.0],
-                    );
+        // Render unactivated Moon collectible items only when F3 debug tiles are visible
+        if show_debug_tiles {
+            let (moon_u0, moon_u1, moon_v0, moon_v1) = calc_tile_uv(1, 8.0, 8.0);
+            for item in &self.interactives {
+                if item.kind == InteractiveKind::Moon && !item.activated {
+                    let item_box = AABB::from_pos_size(item.pos, item.size);
+                    if view_box.overlaps(&item_box) {
+                        renderer.draw_texture_rect_rotated(
+                            item.pos,
+                            item.size,
+                            0.0,
+                            Vec2::ONE,
+                            Vec2::new(moon_u0, moon_v0),
+                            Vec2::new(moon_u1, moon_v1),
+                            self.main_texture.id,
+                            &self.main_texture.bind_group,
+                            [1.0, 1.0, 1.0, 1.0],
+                        );
+                    }
                 }
             }
         }

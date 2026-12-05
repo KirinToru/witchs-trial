@@ -2,6 +2,37 @@ use glam::Vec2;
 use crate::engine::WgpuRenderer;
 use super::{Player, PlayerState};
 
+//------------[Compute sprite UV coordinates for 2x14 heterochromia sheet]-------------------
+pub(crate) fn compute_sprite_uv(
+    state: PlayerState,
+    anim_frame: usize,
+    facing: f32,
+) -> (f32, f32, f32, f32) {
+    let (row, _) = state.frame_params(anim_frame);
+    let total_cols = 2.0;
+    let total_rows = 14.0;
+
+    // Row 1 (closed eyes) only exists in col 0, so flip UV horizontally when facing left.
+    // All other rows pick col 0 (right/blue eye) or col 1 (left/red eye) without UV flip.
+    let (col, flip_uv_x) = if row == 1 {
+        (0.0, facing < 0.0)
+    } else {
+        let col = if facing < 0.0 { 1.0 } else { 0.0 };
+        (col, false)
+    };
+
+    let mut u0 = col / total_cols;
+    let mut u1 = (col + 1.0) / total_cols;
+    if flip_uv_x {
+        std::mem::swap(&mut u0, &mut u1);
+    }
+
+    let v0 = row as f32 / total_rows;
+    let v1 = (row as f32 + 1.0) / total_rows;
+
+    (u0, u1, v0, v1)
+}
+
 impl Player {
     //------------[Render player sprite with sub-frame interpolation]-------------------
     pub fn render(&self, renderer: &mut WgpuRenderer, alpha: f32) {
@@ -13,18 +44,7 @@ impl Player {
             }
         }
 
-        let (row, frame_count, _) = self.state.anim_params();
-
-        let current_col = (self.anim_frame % frame_count) as f32;
-        let total_cols = 4.0;
-        let total_rows = 6.0;
-
-        let mut u0 = current_col / total_cols;
-        let mut u1 = (current_col + 1.0) / total_cols;
-        let v0 = row as f32 / total_rows;
-        let v1 = (row as f32 + 1.0) / total_rows;
-
-        // Facing direction flip
+        // Facing direction (hands face into touched wall during WallSlide)
         let render_facing = if self.state == PlayerState::WallSlide {
             if self.walled_left {
                 -1.0
@@ -35,9 +55,7 @@ impl Player {
             self.facing
         };
 
-        if render_facing < 0.0 {
-            std::mem::swap(&mut u0, &mut u1);
-        }
+        let (u0, u1, v0, v1) = compute_sprite_uv(self.state, self.anim_frame, render_facing);
 
         // Interpolate player position between previous and current physics tick
         let interp_pos = self.prev_pos.lerp(self.pos, alpha);

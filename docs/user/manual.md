@@ -4,10 +4,16 @@
 
 Navigate through precision platforming maps, avoid lethal void tiles and hazards, solve movement puzzles with pushable crates, activate checkpoints, and touch the level exit portal.
 
+### Available Maps (`assets/maps/`)
+
+- `demo.tmx` - playable demonstration level combining movement challenges, interactive notes, crates, and hazards.
+- `test_func.tmx`, `test_platforms.tmx`, `test_tilesets.tmx`, `test_traps.tmx` - targeted test maps for mechanics, platforms, tilesets, and traps.
+
 ### Mechanics and Entities
 
 1. **Witch Form (Default)**:
    - Balanced horizontal running speed (250 px/s) and jump height.
+   - 2x14 heterochromia sprite animation sheet supporting natural blinking (`Idle` 2.40s/0.15s), `Walk` (< 180 px/s), `Run` (>= 180 px/s), `Push`, `JumpPrep` (0.06s), `Jump`, `Fall`, `WallSlide`, `DashFreeze`, and 2-frame `Dash`.
    - Air dash burst with 60 ms freeze impact and velocity taper.
    - Wall sliding with speed clamping on vertical surfaces.
    - Strict 1 wall-jump limit against the same wall surface until resetting on solid ground.
@@ -47,7 +53,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 | `Up` | Navigate up in menus |
 | `Enter` | Confirm menu selection / Close open note |
 | `R` | Respawn / Hold to restart level |
-| `F3` | Toggle Diagnostic HUD and collider overlays |
+| `F3` | Toggle Diagnostic HUD, collider overlays, and hidden `ts_main` functional tiles |
 | `F4` | Quick cycle window mode (Windowed, Borderless, Exclusive) |
 | `Esc` | Pause / Close open note / Back to menu |
 

@@ -9,7 +9,7 @@
 ## Build and Run Commands
 
 ```bash
-# Debug build and execute all 64 unit tests
+# Debug build and execute all 67 unit tests
 cargo test
 
 # Strict linter verification (zero warnings policy)
@@ -22,7 +22,7 @@ cargo build --release
 cargo run --release
 ```
 
-The resulting binary will be placed in `target/release/witchs-trial` (or `witchs-trial.exe` on Windows). All `assets/` (maps, tilesets, sprites, 2 looping music tracks, and 12 `.wav` SFX files backing 14 `SfxEvent` cues) are embedded directly into the executable via `include_dir`, with `build.rs` (`cargo:rerun-if-changed=assets`) ensuring edits re-trigger embedding on rebuild. The binary runs standalone without requiring an external `assets/` folder next to it (local disk files still take priority if present), and configuration is saved to `settings.cfg` beside the executable.
+The resulting binary will be placed in `target/release/witchs-trial` (or `witchs-trial.exe` on Windows). All `assets/` (5 TMX maps including `demo.tmx`, tilesets, `2x14` character spritesheet, 2 looping music tracks, and 12 `.wav` SFX files backing 14 `SfxEvent` cues) are embedded directly into the executable via `include_dir`, with `build.rs` (`cargo:rerun-if-changed=assets`) ensuring edits re-trigger embedding on rebuild. The binary runs standalone without requiring an external `assets/` folder next to it (local disk files still take priority if present), and configuration is saved to `settings.cfg` beside the executable.
 
 ## Automated GitHub Releases
 
@@ -31,7 +31,7 @@ Each release includes SHA256 checksums and automatically generated release notes
 
 ### Running Release Archives on macOS
 
-Because GitHub Release archives are not Apple-notarized, clear the Gatekeeper quarantine attribute and ensure executable permissions after unpacking:
+The macOS release builds a universal binary (`x86_64` + `arm64`) with executable permissions and ad-hoc `codesign` signature. Because GitHub Release archives are not Apple-notarized, clear the Gatekeeper quarantine attribute and ensure executable permissions after unpacking:
 
 ```bash
 xattr -dr com.apple.quarantine ./witchs-trial && chmod +x ./witchs-trial

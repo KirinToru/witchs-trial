@@ -3,10 +3,10 @@ use crate::engine::InputState;
 use crate::physics::AABB;
 use crate::player::{Player, PlayerState};
 
-//------------[Verify High FPS Dynamic Timestep Keeps Player Grounded and Idle Animation Stable]-------------------
+//------------[Verify High FPS Dynamic Timestep Keeps Player Grounded and Idle Blink Cycle Stable]-------------------
 #[test]
 fn test_high_fps_dynamic_idle_stability() {
-    // High Y coordinate (4200.0) exercises f32 precision limits where tiny dt steps round to zero
+    // High Y coordinate (4200.0) exercises f32 precision limits where tiny dt steps risk underflow
     let floor_y = 4200.0;
     let floor = vec![AABB::from_pos_size(Vec2::new(0.0, floor_y), Vec2::new(400.0, 32.0))];
 
@@ -15,11 +15,11 @@ fn test_high_fps_dynamic_idle_stability() {
 
     let input = InputState::new();
     let dt = 1.0 / 3000.0;
-    let mut frame_changes = 0;
+    let mut frame_transitions = Vec::new();
     let mut prev_frame = player.anim_frame;
 
-    // Simulate 1.0 second at 3000 FPS in Dynamic mode
-    for _ in 0..3000 {
+    // Simulate 3.0 seconds at 3000 FPS in Dynamic mode (9000 steps)
+    for tick in 1..=9000 {
         player.update(dt, &input, &floor, &[], &[], &[], &[], &mut [], &mut []);
 
         // Ground contact and Idle state must stay stable without flickering to Fall
@@ -28,13 +28,27 @@ fn test_high_fps_dynamic_idle_stability() {
         assert_eq!(player.vel.y, 0.0);
 
         if player.anim_frame != prev_frame {
-            frame_changes += 1;
+            frame_transitions.push((tick, player.anim_frame));
             prev_frame = player.anim_frame;
         }
     }
 
-    // Idle frame duration is 0.30s, so 1.0s must produce 3 frame advances
-    let (_, _, idle_frame_duration) = PlayerState::Idle.anim_params();
-    let expected_changes = (1.0 / idle_frame_duration).floor() as usize;
-    assert_eq!(frame_changes, expected_changes);
+    // Idle must perform one natural blink (0 -> 1 around 2.40s, 1 -> 0 around 2.55s)
+    assert_eq!(frame_transitions.len(), 2);
+    let (blink_start_tick, blink_start_frame) = frame_transitions[0];
+    let (blink_end_tick, blink_end_frame) = frame_transitions[1];
+    assert_eq!(blink_start_frame, 1);
+    assert_eq!(blink_end_frame, 0);
+
+    let blink_start_t = blink_start_tick as f32 * dt;
+    let blink_end_t = blink_end_tick as f32 * dt;
+    assert!(
+        (2.38..=2.42).contains(&blink_start_t),
+        "expected blink start near 2.40s, got {blink_start_t}s"
+    );
+    assert!(
+        (2.53..=2.57).contains(&blink_end_t),
+        "expected blink end near 2.55s, got {blink_end_t}s"
+    );
+    assert_eq!(player.anim_frame, 0);
 }

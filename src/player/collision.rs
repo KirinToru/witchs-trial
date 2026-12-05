@@ -211,6 +211,10 @@ impl Player {
             };
 
             if overlap > 0.0 {
+                // Record crate push state only when standing on the ground
+                if self.grounded {
+                    self.is_pushing_crate = true;
+                }
                 // Build chain of adjacent crates in push direction
                 let mut chain = vec![hit_idx];
                 let mut current = hit_idx;

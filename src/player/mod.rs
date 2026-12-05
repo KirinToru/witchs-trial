@@ -32,6 +32,10 @@ pub const ICE_SPEED_MULT: f32 = 1.35;
 pub const ICE_ACCEL: f32 = 450.0;
 pub const ICE_FRICTION: f32 = 250.0;
 
+// Animation transition thresholds and timers
+pub const RUN_ANIM_SPEED_THRESHOLD: f32 = 180.0;
+pub const JUMP_PREP_DURATION: f32 = 0.06;
+
 pub struct Player {
     pub pos: Vec2,
     pub prev_pos: Vec2,
@@ -72,6 +76,8 @@ pub struct Player {
     pub status_message: Option<String>,
     pub status_timer: f32,
     pub pending_sfx: Vec<SfxEvent>,
+    pub jump_prep_timer: f32,
+    pub is_pushing_crate: bool,
     pub(crate) anim_timer: f32,
     pub(crate) anim_frame: usize,
     pub spritesheet: Option<Texture>,
@@ -120,6 +126,8 @@ impl Player {
             status_message: None,
             status_timer: 0.0,
             pending_sfx: Vec::new(),
+            jump_prep_timer: 0.0,
+            is_pushing_crate: false,
             anim_timer: 0.0,
             anim_frame: 0,
             spritesheet: None,
@@ -169,6 +177,8 @@ impl Player {
         self.is_bhopping = false;
         self.dash_crate_sfx_played = false;
         self.pending_sfx.clear();
+        self.jump_prep_timer = 0.0;
+        self.is_pushing_crate = false;
         self.anim_timer = 0.0;
         self.anim_frame = 0;
     }
@@ -222,6 +232,12 @@ impl Player {
         let was_grounded = self.grounded;
         let was_on_ice = self.on_ice;
         let prev_state = self.state;
+
+        // Reset per-tick crate push flag and advance jump prep timer
+        self.is_pushing_crate = false;
+        if self.jump_prep_timer > 0.0 {
+            self.jump_prep_timer = (self.jump_prep_timer - dt).max(0.0);
+        }
 
         // Detect ice surface under feet before movement logic
         self.on_ice = self.check_on_ice(ice_tiles);
@@ -351,6 +367,7 @@ impl Player {
             self.dash_dir = requested_dir.signum();
             self.facing = self.dash_dir;
             self.dash_freeze_timer = 0.06; // 60 ms freeze impact
+            self.jump_prep_timer = 0.0;
             self.vel = Vec2::ZERO;
             self.can_dash = false;
             self.dash_cooldown = 0.45;
@@ -397,6 +414,7 @@ impl Player {
         if self.dash_timer > 0.0 {
             self.dash_timer -= dt;
             self.vel.y = 0.0;
+            self.jump_prep_timer = 0.0;
             self.state = PlayerState::Dash;
 
             let dash_dur = 0.20
@@ -583,6 +601,11 @@ impl Player {
             self.wall_slide_timer = 0.0;
         }
 
+        // Cancel jump prep state when holding or sliding on a wall
+        if is_wall_sliding {
+            self.jump_prep_timer = 0.0;
+        }
+
         // Wall jump execution (limit 1 jump per wall, alternating allowed)
         let can_jump_left = self.walled_left && self.last_wall_dir != Some(-1);
         let can_jump_right = self.walled_right && self.last_wall_dir != Some(1);
@@ -628,6 +651,8 @@ impl Player {
             self.facing = push_dir;
             self.wall_jump_lock_timer = 0.08;
             self.wall_slide_timer = 0.0;
+            // Wall jumps skip JumpPrep and enter Jump immediately
+            self.jump_prep_timer = 0.0;
             self.jump_buffer_timer = 0.0;
             self.wall_jump_buffer_timer = 0.0;
             self.coyote_timer = 0.0;
@@ -694,6 +719,8 @@ impl Player {
             self.vel.y = -520.0 * jump_mult;
             self.grounded = false;
             self.coyote_timer = 0.0;
+            // Start short visual JumpPrep without delaying jump physics
+            self.jump_prep_timer = JUMP_PREP_DURATION;
             self.jump_buffer_timer = 0.0;
             self.wall_jump_buffer_timer = 0.0;
             self.bhop_timer = 0.0;
@@ -740,6 +767,8 @@ impl Player {
         // Landing event
         let just_landed = !was_grounded && self.grounded;
         if just_landed {
+            // Landing ends jump preparation immediately
+            self.jump_prep_timer = 0.0;
             // Emit landing sound only after noticeable downward velocity
             if pre_move_vel_y > 30.0 {
                 self.pending_sfx.push(SfxEvent::Land);
@@ -769,21 +798,29 @@ impl Player {
         // Wall proximity probes
         self.update_wall_probes(solid_tiles);
 
-        // State machine update
+        // Visual animation state priority update
         if self.dash_freeze_timer > 0.0 {
             self.state = PlayerState::DashFreeze;
         } else if self.dash_timer > 0.0 {
             self.state = PlayerState::Dash;
-        } else if is_wall_sliding {
-            self.state = PlayerState::WallSlide;
         } else if !self.grounded {
-            if self.vel.y < 0.0 {
+            if is_wall_sliding || self.wall_slide_timer > 0.0 {
+                self.state = PlayerState::WallSlide;
+            } else if self.vel.y < 0.0 && self.jump_prep_timer > 0.0 {
+                self.state = PlayerState::JumpPrep;
+            } else if self.vel.y < 0.0 {
                 self.state = PlayerState::Jump;
             } else {
                 self.state = PlayerState::Fall;
             }
-        } else if self.vel.x.abs() > 8.0 {
-            self.state = PlayerState::Walk;
+        } else if self.is_pushing_crate {
+            self.state = PlayerState::Push;
+        } else if self.vel.x.abs() > 10.0 {
+            if self.vel.x.abs() >= RUN_ANIM_SPEED_THRESHOLD {
+                self.state = PlayerState::Run;
+            } else {
+                self.state = PlayerState::Walk;
+            }
         } else {
             self.state = PlayerState::Idle;
         }
@@ -794,12 +831,15 @@ impl Player {
             self.anim_frame = 0;
         }
 
-        // Sprite animation frame update in real time
-        let (_, frame_count, frame_duration) = self.state.anim_params();
-
+        // Advance sprite animation using per-frame durations (asymmetric Idle blink)
+        let frame_count = self.state.frame_count();
         self.anim_timer += dt;
-        while self.anim_timer >= frame_duration {
-            self.anim_timer -= frame_duration;
+        loop {
+            let (_, current_frame_duration) = self.state.frame_params(self.anim_frame);
+            if self.anim_timer < current_frame_duration {
+                break;
+            }
+            self.anim_timer -= current_frame_duration;
             self.anim_frame = (self.anim_frame + 1) % frame_count;
         }
         if self.anim_frame >= frame_count {

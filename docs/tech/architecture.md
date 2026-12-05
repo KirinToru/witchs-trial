@@ -66,6 +66,7 @@ The engine is structured into six modular subsystems:
 
 3. `player`:
    - Kinematic controller implementing variable jump height, coyote time, jump buffering, wall sliding, single wall-jump limit against the same wall, and air dashing.
+   - Visual animation controller (`PlayerState` 10-state FSM: `Idle`, `Walk`, `Run`, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `DashFreeze`, `Dash`) mapped onto a `2x14` heterochromia spritesheet (`72x504` px) with asymmetric blinking (`2.40s` / `0.15s`), speed-based `Walk`/`Run` split (`180.0 px/s`), non-blocking `JumpPrep` (`0.06s`), crate `Push` state, and left-blink UV mirroring.
    - Form transformation: supports Witch form and The Beast form with enhanced movement multipliers, wall sticking, and 2.0s damage i-frames with knockback on spike collision.
    - Collision resolution module executing adaptive sub-stepped AABB checks against solid walls, one-way platforms, spikes, void pits, ice surfaces, and pushable crates with chain pushing.
 
@@ -74,8 +75,8 @@ The engine is structured into six modular subsystems:
    - `PushableBox`: 2D physics entity with gravity, terminal velocity, ground friction (500.0 px/s^2), ice friction (110.0 px/s^2), sub-stepping, wall collisions, chain pushing, and realistic slide deceleration.
 
 5. `map`:
-   - Custom XML/CSV parser for Tiled TMX map files loaded via `assets::load_string`.
-   - Dynamic tileset resolution mapping arbitrary GIDs to texture UV atlas coordinates.
+   - Custom XML/CSV parser for Tiled TMX map files loaded via `assets::load_string` (`demo.tmx`, `test_func.tmx`, `test_platforms.tmx`, `test_tilesets.tmx`, `test_traps.tmx`).
+   - Dynamic tileset resolution mapping arbitrary GIDs to texture UV atlas coordinates, while completely hiding all `TilesetKind::Main` (`ts_main`) tiles - including `Moon`, crate spawns, and `ts_main` note visuals - whenever `show_debug_tiles` (`F3`) is off.
    - Horizontal collider merging algorithm combining adjacent solid tiles, platforms, and ice surfaces into consolidated AABB bars.
    - Decodes tile rotation flags (horizontal flip, vertical flip, diagonal flip) and transforms rotated spike hitboxes.
    - Parses interactive note objects (`NoteObject`) via `extract_note_objects` (decoding XML entities and converting Tile Object bottom-left Y coordinates) and wraps display lines with `wrap_note_text`.
@@ -140,4 +141,4 @@ To build and open the interactive documentation in your default browser:
 cargo doc --document-private-items --no-deps --open
 ```
 
-The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 64 headless unit tests across all subsystems (engine: 4, map: 9, menu: 13, physics: 4, player: 34).
+The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 67 headless unit tests across all subsystems (engine: 4, map: 9, menu: 13, physics: 4, player: 37).
