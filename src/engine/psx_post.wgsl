@@ -1,4 +1,4 @@
-//------------[Retro PSX and CRT post-processing shader in WGSL]-------------------
+//------------[2D point lighting and retro PSX/CRT post-processing shader in WGSL]-------------------
 
 // Shader mode codes matching Rust ShaderMode::as_u32()
 const MODE_PSX: u32 = 1u;
@@ -25,6 +25,14 @@ struct PsxUniforms {
     shader_mode: u32,
 };
 
+struct LightUniforms {
+    ambient_and_enabled: vec4<f32>,
+    camera_and_viewport: vec4<f32>,
+    light_count: vec4<u32>,
+    lights_pos_radius: array<vec4<f32>, 32>,
+    lights_color: array<vec4<f32>, 32>,
+};
+
 @group(0) @binding(0)
 var<uniform> uniforms: PsxUniforms;
 
@@ -33,6 +41,9 @@ var t_scene: texture_2d<f32>;
 
 @group(0) @binding(2)
 var s_scene: sampler;
+
+@group(0) @binding(3)
+var<uniform> light_u: LightUniforms;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -67,36 +78,56 @@ fn get_bayer_4x4(x: u32, y: u32) -> f32 {
     return bayer[idx];
 }
 
+//------------[Multiply scene pixel by ambient base and smooth quadratic 2D point lights]-------------------
+fn apply_world_lighting(base_rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
+    if (light_u.ambient_and_enabled.w <= 0.5) {
+        return base_rgb;
+    }
+
+    let world_pos = light_u.camera_and_viewport.xy + uv * light_u.camera_and_viewport.zw;
+    var accum = light_u.ambient_and_enabled.rgb;
+    let count = min(light_u.light_count.x, 32u);
+    for (var i = 0u; i < count; i = i + 1u) {
+        let pr = light_u.lights_pos_radius[i];
+        let d = length(world_pos - pr.xy);
+        if (d < pr.z) {
+            let falloff = 1.0 - (d / pr.z);
+            accum = accum + light_u.lights_color[i].rgb * (falloff * falloff * pr.w);
+        }
+    }
+    return base_rgb * min(accum, vec3<f32>(1.15));
+}
+
 //------------[Apply classic PSX 15-bit quantization, Bayer dithering, and soft scanlines]-------------------
 fn shade_psx(in: VertexOutput) -> vec4<f32> {
-    // 1:1 texture sampling for crisp text and platform edges
-    let color = textureSampleLevel(t_scene, s_scene, in.uv, 0.0);
+    // 1. Sample 1:1 scene color and apply 2D point lights before dithering
+    let sample = textureSampleLevel(t_scene, s_scene, in.uv, 0.0);
+    let lit_rgb = apply_world_lighting(sample.rgb, in.uv);
 
-    // Virtual pixel grid coordinates aligned to game resolution
+    // 2. Virtual pixel grid coordinates aligned to game resolution
     let vcoord = floor(in.position.xy / uniforms.virtual_scale);
 
-    // 15-bit RGB555 color quantization (31 steps) with ordered Bayer dithering
+    // 3. 15-bit RGB555 color quantization (31 steps) with ordered Bayer dithering
     let bayer_val = get_bayer_4x4(u32(vcoord.x), u32(vcoord.y));
     let dither_offset = bayer_val * (PSX_DITHER_STRENGTH / PSX_COLOR_STEPS);
-    let rgb_dithered = clamp(color.rgb + vec3<f32>(dither_offset), vec3<f32>(0.0), vec3<f32>(1.0));
+    let rgb_dithered = clamp(lit_rgb + vec3<f32>(dither_offset), vec3<f32>(0.0), vec3<f32>(1.0));
     var quantized = floor(rgb_dithered * PSX_COLOR_STEPS + 0.5) / PSX_COLOR_STEPS;
     quantized = clamp(quantized, vec3<f32>(0.0), vec3<f32>(1.0));
 
-    // Subtle soft scanlines on alternating screen rows
+    // 4. Subtle soft scanlines and gentle corner vignette
     let scanline = 1.0 - (f32(u32(in.position.y) & 1u) * PSX_SCANLINE_STRENGTH);
     quantized = quantized * scanline;
 
-    // Gentle corner vignette
     let dist = length(in.uv - vec2<f32>(0.5, 0.5));
     let vignette = 1.0 - smoothstep(0.40, 0.75, dist) * PSX_VIGNETTE_STRENGTH;
     quantized = quantized * vignette;
 
-    return vec4<f32>(quantized, color.a);
+    return vec4<f32>(quantized, sample.a);
 }
 
-//------------[Apply aggressive CRT curvature, RGB shift, phosphor mask, and 12-bit dithering]-------------------
+//------------[Apply aggressive CRT curvature, RGB shift, lighting, phosphor mask, and 12-bit dithering]-------------------
 fn shade_crt(in: VertexOutput) -> vec4<f32> {
-    // Bend UV coordinates gently outward from screen center for classic CRT glass curvature
+    // 1. Bend UV coordinates gently outward from screen center for CRT glass curvature
     let centered = in.uv * 2.0 - vec2<f32>(1.0, 1.0);
     let r2 = dot(centered, centered);
     let crt_uv = (centered * (1.0 + CRT_CURVATURE * r2)) * 0.5 + vec2<f32>(0.5, 0.5);
@@ -106,7 +137,7 @@ fn shade_crt(in: VertexOutput) -> vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
 
-    // RGB chromatic aberration: shift red and blue opposite ways (~1.0-1.5 px, stronger near edges)
+    // 2. Sample scene with RGB chromatic aberration (~1.0-1.5 px, slightly stronger near edges)
     let pixel_step = 1.0 / max(uniforms.resolution.x, 1.0);
     let radial = clamp(length(centered), 0.0, 1.414);
     let chroma_offset = (1.0 + 0.35 * radial) * pixel_step;
@@ -119,15 +150,18 @@ fn shade_crt(in: VertexOutput) -> vec4<f32> {
     let sample_b = textureSampleLevel(t_scene, s_scene, uv_b, 0.0).b;
     let raw_rgb = vec3<f32>(sample_r, sample_ga.g, sample_b);
 
-    // Lock 4x4 Bayer dithering to curved virtual pixels and quantize to 16 levels per channel (12-bit style)
+    // 3. Apply 2D point lighting along curved world UVs before dithering and quantization
+    let lit_rgb = apply_world_lighting(raw_rgb, crt_uv);
+
+    // 4. Lock 4x4 Bayer dithering to curved virtual pixels and quantize to 16 levels per channel
     let virtual_res = max(uniforms.resolution / max(uniforms.virtual_scale, 1.0), vec2<f32>(1.0));
     let vcoord = floor(crt_uv * virtual_res);
     let bayer_val = get_bayer_4x4(u32(vcoord.x), u32(vcoord.y));
     let dither_offset = bayer_val * (CRT_DITHER_STRENGTH / CRT_COLOR_STEPS);
-    let rgb_dithered = clamp(raw_rgb + vec3<f32>(dither_offset), vec3<f32>(0.0), vec3<f32>(1.0));
+    let rgb_dithered = clamp(lit_rgb + vec3<f32>(dither_offset), vec3<f32>(0.0), vec3<f32>(1.0));
     var out_rgb = floor(rgb_dithered * CRT_COLOR_STEPS + 0.5) / CRT_COLOR_STEPS;
 
-    // Slight contrast boost to deepen shadows while preserving menu and note text legibility
+    // Slight contrast boost to deepen shadows while keeping text readable
     out_rgb = clamp((out_rgb - vec3<f32>(0.5)) * CRT_CONTRAST + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
 
     // Strong horizontal scanline rhythm aligned to 288 virtual world scan rows
@@ -163,5 +197,8 @@ fn fs_post(in: VertexOutput) -> @location(0) vec4<f32> {
     if (uniforms.shader_mode == MODE_PSX) {
         return shade_psx(in);
     }
-    return textureSampleLevel(t_scene, s_scene, in.uv, 0.0);
+    // Shader OFF with active lighting: crisp pixel-art with point lights only
+    let sample = textureSampleLevel(t_scene, s_scene, in.uv, 0.0);
+    let lit_rgb = clamp(apply_world_lighting(sample.rgb, in.uv), vec3<f32>(0.0), vec3<f32>(1.0));
+    return vec4<f32>(lit_rgb, sample.a);
 }

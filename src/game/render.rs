@@ -1,25 +1,65 @@
 //! World rendering, diagnostic collider overlays, and compact F3 telemetry HUD.
 
 use glam::Vec2;
-use crate::engine::{UI_VIEWPORT_SIZE, WgpuRenderer};
+use crate::engine::{PointLight, UI_VIEWPORT_SIZE, WgpuRenderer};
+use crate::map::InteractiveKind;
 use crate::physics::AABB;
 use crate::player::PlayerForm;
 use super::Game;
 
 impl Game {
-    //------------[Render full game frame with optional F3 overlay]-------------------
+    //------------[Render full game frame with optional F3 or note UI overlay]-------------------
     pub fn render(&self, renderer: &mut WgpuRenderer, alpha: f32) {
         self.render_world(renderer, alpha);
-        if self.debug_mode {
+        // Skip RenderPhase::Ui completely during normal play when neither F3 nor a note is open
+        if self.debug_mode || self.active_note.is_some() {
             renderer.begin_ui_phase();
             self.render_ui(renderer, alpha);
         }
     }
 
-    //------------[Render world layer subject to PSX post-processing]-------------------
+    //------------[Collect active world lights with player aura prioritized first]-------------------
+    fn collect_world_lights(&self, alpha: f32) -> Vec<PointLight> {
+        let mut lights = Vec::with_capacity(self.map.lights.len() + 4);
+
+        // 1. Player aura always sits at index 0 so dense maps never cull the player light
+        let interp_player_pos = self.player.prev_pos.lerp(self.player.pos, alpha);
+        let player_color = match self.player.form {
+            PlayerForm::Witch => [0.88, 0.90, 1.0],
+            PlayerForm::Beast => [1.0, 0.44, 0.40],
+        };
+        lights.push(PointLight {
+            pos: interp_player_pos + self.player.size * 0.5,
+            radius: 64.0,
+            intensity: 0.65,
+            color: player_color,
+        });
+
+        // 2. Uncollected Moon collectibles emit a cool moonlight glow until picked up
+        for item in &self.map.interactives {
+            if item.kind == InteractiveKind::Moon && !item.activated {
+                lights.push(PointLight {
+                    pos: item.pos + item.size * 0.5,
+                    radius: 56.0,
+                    intensity: 0.75,
+                    color: [0.65, 0.80, 1.0],
+                });
+            }
+        }
+
+        // 3. Static map lamps from ts_main tile 6 and TMX <objectgroup> light objects
+        lights.extend_from_slice(&self.map.lights);
+        lights
+    }
+
+    //------------[Render world layer subject to 2D lighting and PSX/CRT post-processing]-------------------
     pub fn render_world(&self, renderer: &mut WgpuRenderer, alpha: f32) {
         let interp_camera = self.prev_camera_pos.lerp(self.camera_pos, alpha);
         renderer.set_camera(interp_camera, self.viewport_size);
+
+        // Upload active world point lights for the post-processing pass
+        let lights = self.collect_world_lights(alpha);
+        renderer.set_world_lights(true, interp_camera, self.viewport_size, &lights);
 
         // Background tiled seamlessly across the 512x288 viewport
         let bg_tile_size = 64.0;
@@ -49,7 +89,7 @@ impl Game {
 
         self.player.render(renderer, alpha);
 
-        // Blackout restart fade rendered in world phase so PSX post-processing applies
+        // Blackout restart fade rendered in world phase so PSX/CRT post-processing applies
         if self.fade_alpha > 0.005 {
             renderer.draw_quad(
                 interp_camera,
@@ -70,27 +110,25 @@ impl Game {
                 Self::draw_interact_badge(renderer, item.pos, item.size);
             }
         }
+    }
 
-        // Draw dimmed reading panel on top of world when a note is open
+    //------------[Render crisp F3 overlays, HUD, and note reading panel after lighting]-------------------
+    pub fn render_ui(&self, renderer: &mut WgpuRenderer, alpha: f32) {
+        if self.debug_mode {
+            let interp_camera = self.prev_camera_pos.lerp(self.camera_pos, alpha);
+            // 1. Draw world-space colliders, light markers, and probes in 512x288 world space
+            renderer.set_camera(interp_camera, self.viewport_size);
+            self.render_debug_world_overlays(renderer, interp_camera, alpha);
+
+            // 2. Draw compact F3 HUD text box in 640x360 UI space so text never clips or mixes spaces
+            renderer.set_camera(Vec2::ZERO, UI_VIEWPORT_SIZE);
+            self.render_debug_hud_panel(renderer);
+        }
+
+        // Draw open note panel in UI phase so dark world ambient never dims note text
         if let Some(note) = self.active_note.and_then(|idx| self.map.notes.get(idx)) {
             self.render_note_overlay(renderer, note);
         }
-    }
-
-    //------------[Render crisp F3 overlays and telemetry HUD without PSX shader]-------------------
-    pub fn render_ui(&self, renderer: &mut WgpuRenderer, alpha: f32) {
-        if !self.debug_mode {
-            return;
-        }
-
-        let interp_camera = self.prev_camera_pos.lerp(self.camera_pos, alpha);
-        // 1. Draw world-space colliders and probes in 512x288 world space
-        renderer.set_camera(interp_camera, self.viewport_size);
-        self.render_debug_world_overlays(renderer, interp_camera, alpha);
-
-        // 2. Draw compact F3 HUD text box in 640x360 UI space so text never clips or mixes spaces
-        renderer.set_camera(Vec2::ZERO, UI_VIEWPORT_SIZE);
-        self.render_debug_hud_panel(renderer);
     }
 
     //------------[Draw debug boxes for all visible colliders in a slice]-------------------
@@ -165,6 +203,21 @@ impl Game {
                     note.size,
                     [0.75, 0.40, 0.95, 0.18],
                     [0.88, 0.58, 1.00, 0.85],
+                );
+            }
+        }
+
+        // Map light markers (subtle yellow 6x6 center marker and soft radius hint box)
+        for light in &self.map.lights {
+            let marker_size = Vec2::splat(6.0);
+            let marker_pos = light.pos - marker_size * 0.5;
+            let marker_box = AABB::from_pos_size(marker_pos, marker_size);
+            if view_box.overlaps(&marker_box) {
+                renderer.draw_debug_box(
+                    marker_pos,
+                    marker_size,
+                    [1.00, 0.92, 0.25, 0.55],
+                    [1.00, 0.95, 0.45, 0.95],
                 );
             }
         }

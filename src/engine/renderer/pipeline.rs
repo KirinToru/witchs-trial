@@ -225,7 +225,7 @@ pub(super) fn build_psx_uniforms(
     }
 }
 
-//------------[Create bind group layout for PSX post-processing shader]-------------------
+//------------[Create bind group layout for post-processing and 2D lighting pass]-------------------
 pub(super) fn create_psx_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("psx_bind_group_layout"),
@@ -256,17 +256,28 @@ pub(super) fn create_psx_bind_group_layout(device: &wgpu::Device) -> wgpu::BindG
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
         ],
     })
 }
 
-//------------[Bind PSX uniforms and offscreen texture into one bind group]-------------------
+//------------[Bind post-processing uniforms, scene texture, and light uniform buffer]-------------------
 pub(super) fn create_psx_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_buffer: &wgpu::Buffer,
     offscreen_view: &wgpu::TextureView,
     offscreen_sampler: &wgpu::Sampler,
+    light_uniform_buffer: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("psx_bind_group"),
@@ -283,6 +294,10 @@ pub(super) fn create_psx_bind_group(
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: wgpu::BindingResource::Sampler(offscreen_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: light_uniform_buffer.as_entire_binding(),
             },
         ],
     })

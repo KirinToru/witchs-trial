@@ -360,15 +360,20 @@ impl App {
         match self.state {
             AppState::Menu => {
                 if is_paused_view {
+                    // Frozen world retains its 2D point lighting in RenderPhase::World
                     game.render_world(renderer, alpha);
-                }
-                // Render menu screens in 640x360 UI space so settings and buttons never clip
-                renderer.set_camera(Vec2::ZERO, UI_VIEWPORT_SIZE);
-                self.menu.render(renderer, UI_VIEWPORT_SIZE);
-
-                if is_paused_view && game.debug_mode {
+                    // Draw F3 overlays and Pause/Settings menus in RenderPhase::Ui after lighting so options stay bright
                     renderer.begin_ui_phase();
-                    game.render_ui(renderer, alpha);
+                    if game.debug_mode {
+                        game.render_ui(renderer, alpha);
+                    }
+                    renderer.set_camera(Vec2::ZERO, UI_VIEWPORT_SIZE);
+                    self.menu.render(renderer, UI_VIEWPORT_SIZE);
+                } else {
+                    // Standalone menus stay 100% bright (lighting disabled) with PSX/CRT/OFF shader applied
+                    renderer.set_world_lights(false, Vec2::ZERO, UI_VIEWPORT_SIZE, &[]);
+                    renderer.set_camera(Vec2::ZERO, UI_VIEWPORT_SIZE);
+                    self.menu.render(renderer, UI_VIEWPORT_SIZE);
                 }
             }
             AppState::Playing => {

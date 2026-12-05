@@ -2,12 +2,16 @@
 
 use std::path::Path;
 use glam::Vec2;
-use crate::engine::{Texture, WgpuRenderer};
+use crate::engine::{PointLight, Texture, WgpuRenderer};
 use crate::physics::AABB;
 
+pub mod lights;
 pub mod notes;
 pub mod parser;
 
+pub use lights::{
+    DEFAULT_LIGHT_COLOR, DEFAULT_LIGHT_INTENSITY, DEFAULT_LIGHT_RADIUS, extract_light_objects,
+};
 pub use notes::{extract_note_objects, wrap_note_text};
 pub use parser::{
     calc_tile_uv, decode_tile_gid, extract_all_layers, extract_attribute, extract_object_spawn,
@@ -73,6 +77,7 @@ struct MapLayerBuilder {
     spike_colliders: Vec<AABB>,
     crate_spawns: Vec<Vec2>,
     interactives: Vec<InteractiveTile>,
+    lights: Vec<PointLight>,
     initial_spawn_pos: Vec2,
 }
 
@@ -88,6 +93,7 @@ impl MapLayerBuilder {
             spike_colliders: Vec::new(),
             crate_spawns: Vec::new(),
             interactives: Vec::new(),
+            lights: Vec::new(),
             initial_spawn_pos: Vec2::new(100.0, 100.0),
         }
     }
@@ -167,6 +173,15 @@ impl MapLayerBuilder {
                         activated: false,
                     });
                 }
+                6 => {
+                    // Technical light-bulb tile in ts_main emits a default warm 2D point light
+                    self.lights.push(PointLight {
+                        pos: pos + Vec2::splat(tile_size * 0.5),
+                        radius: DEFAULT_LIGHT_RADIUS,
+                        intensity: DEFAULT_LIGHT_INTENSITY,
+                        color: DEFAULT_LIGHT_COLOR,
+                    });
+                }
                 8 => self.solid_coords.push((col, row)),
                 9 => self.one_way_coords.push((col, row)),
                 10 => self.crate_spawns.push(pos),
@@ -204,6 +219,7 @@ pub struct TmxMap {
     pub crate_spawns: Vec<Vec2>,
     pub interactives: Vec<InteractiveTile>,
     pub notes: Vec<NoteObject>,
+    pub lights: Vec<PointLight>,
     pub bricks_texture: Texture,
     pub prototype_texture: Texture,
     pub main_texture: Texture,
@@ -244,6 +260,9 @@ impl TmxMap {
         let one_way_platforms = merge_horizontal_colliders(&builder.one_way_coords, tile_size);
         let ice_colliders = merge_horizontal_colliders(&builder.ice_coords, tile_size);
         let notes = extract_note_objects(&content, tile_size, &tileset_mappings);
+        // Append custom light objects from <objectgroup> layers alongside tile 6 lights
+        let mut lights = builder.lights;
+        lights.extend(extract_light_objects(&content, tile_size));
 
         // Fall back to object-group spawn marker if no SpawnPoint tile was placed
         if builder
@@ -303,6 +322,7 @@ impl TmxMap {
             crate_spawns: builder.crate_spawns,
             interactives: builder.interactives,
             notes,
+            lights,
             bricks_texture,
             prototype_texture,
             main_texture,

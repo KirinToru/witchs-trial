@@ -10,11 +10,14 @@ use winit::window::Window;
 use crate::engine::Texture;
 
 pub use types::{
-    GraphicsBackendOption, RenderPhase, ShaderMode, UI_VIEWPORT_SIZE, WORLD_VIEWPORT_SIZE,
+    GraphicsBackendOption, MAX_LIGHTS, PointLight, RenderPhase, ShaderMode, UI_VIEWPORT_SIZE,
+    WORLD_VIEWPORT_SIZE,
 };
-pub(crate) use types::{compute_aspect_viewport, should_upload_camera_uniform};
+pub(crate) use types::{
+    compute_aspect_viewport, select_visible_lights, should_upload_camera_uniform,
+};
 
-use types::{DrawBatch, PsxUniforms, Vertex, ortho_projection};
+use types::{DrawBatch, LightUniforms, PsxUniforms, Vertex, ortho_projection};
 
 pub struct WgpuRenderer {
     pub window: Arc<Window>,
@@ -26,6 +29,7 @@ pub struct WgpuRenderer {
     pub active_backend_name: String,
     pub supported_present_modes: Vec<wgpu::PresentMode>,
     pub shader_mode: ShaderMode,
+    pub lighting_enabled: bool,
     pub phase: RenderPhase,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
@@ -37,6 +41,7 @@ pub struct WgpuRenderer {
     world_batches: Vec<DrawBatch>,
     ui_batches: Vec<DrawBatch>,
     psx_uniform_buffer: wgpu::Buffer,
+    light_uniform_buffer: wgpu::Buffer,
     psx_bind_group_layout: wgpu::BindGroupLayout,
     psx_bind_group: wgpu::BindGroup,
     psx_pipeline: wgpu::RenderPipeline,
@@ -178,6 +183,19 @@ impl WgpuRenderer {
         });
         queue.write_buffer(&psx_uniform_buffer, 0, bytemuck::cast_slice(&[psx_uniforms]));
 
+        let light_uniforms = LightUniforms::disabled();
+        let light_uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("light_uniform_buffer"),
+            size: std::mem::size_of::<LightUniforms>() as wgpu::BufferAddress,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        queue.write_buffer(
+            &light_uniform_buffer,
+            0,
+            bytemuck::cast_slice(&[light_uniforms]),
+        );
+
         let psx_bind_group_layout = pipeline::create_psx_bind_group_layout(&device);
         let psx_bind_group = pipeline::create_psx_bind_group(
             &device,
@@ -185,6 +203,7 @@ impl WgpuRenderer {
             &psx_uniform_buffer,
             &offscreen_view,
             &offscreen_sampler,
+            &light_uniform_buffer,
         );
         let psx_pipeline =
             pipeline::create_psx_pipeline(&device, surface_config.format, &psx_bind_group_layout);
@@ -199,6 +218,7 @@ impl WgpuRenderer {
             active_backend_name,
             supported_present_modes: surface_caps.present_modes,
             shader_mode: default_shader_mode,
+            lighting_enabled: false,
             phase: RenderPhase::World,
             camera_buffer,
             camera_bind_group,
@@ -210,6 +230,7 @@ impl WgpuRenderer {
             world_batches: Vec::new(),
             ui_batches: Vec::new(),
             psx_uniform_buffer,
+            light_uniform_buffer,
             psx_bind_group_layout,
             psx_bind_group,
             psx_pipeline,
@@ -269,6 +290,7 @@ impl WgpuRenderer {
                 &self.psx_uniform_buffer,
                 &self.offscreen_view,
                 &self.offscreen_sampler,
+                &self.light_uniform_buffer,
             );
 
             let uniforms =
@@ -363,6 +385,32 @@ impl WgpuRenderer {
         );
         self.queue.write_buffer(
             &self.psx_uniform_buffer,
+            0,
+            bytemuck::cast_slice(&[uniforms]),
+        );
+    }
+
+    //------------[Update world 2D point lights without redundant GPU writes when disabled]-------------------
+    pub fn set_world_lights(
+        &mut self,
+        enabled: bool,
+        camera_pos: Vec2,
+        viewport_size: Vec2,
+        lights: &[PointLight],
+    ) {
+        // Avoid writing the uniform buffer every frame when lighting remains off (e.g. menus)
+        if !enabled && !self.lighting_enabled {
+            return;
+        }
+        self.lighting_enabled = enabled;
+        let uniforms = if enabled {
+            let visible = select_visible_lights(camera_pos, viewport_size, lights, MAX_LIGHTS);
+            LightUniforms::from_visible(camera_pos, viewport_size, &visible)
+        } else {
+            LightUniforms::disabled()
+        };
+        self.queue.write_buffer(
+            &self.light_uniform_buffer,
             0,
             bytemuck::cast_slice(&[uniforms]),
         );
@@ -477,7 +525,9 @@ impl WgpuRenderer {
             compute_aspect_viewport(self.surface_config.width, self.surface_config.height);
         let has_valid_vp = aspect_vp.2 >= 1.0 && aspect_vp.3 >= 1.0;
 
-        if has_valid_vp && self.shader_mode != ShaderMode::Off && !self.world_batches.is_empty() {
+        // Run offscreen + post-process pass whenever a retro shader or 2D world lighting is active
+        let needs_post_pass = self.shader_mode != ShaderMode::Off || self.lighting_enabled;
+        if has_valid_vp && needs_post_pass && !self.world_batches.is_empty() {
             // Pass 1: Render world into 16:9 offscreen scene texture
             self.encode_batch_pass(
                 &mut encoder,

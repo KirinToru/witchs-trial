@@ -204,3 +204,32 @@ pub fn parse_raw_csv_gids(csv: &str) -> Vec<u64> {
         })
         .collect()
 }
+
+//------------[Find next exact XML start tag ignoring longer tag prefixes]-------------------
+pub(super) fn find_next_element(xml: &str, tag_name: &str, mut cursor: usize) -> Option<usize> {
+    let pattern = format!("<{}", tag_name);
+    while let Some(rel) = xml[cursor..].find(&pattern) {
+        let abs = cursor + rel;
+        let after = abs + pattern.len();
+        let next_byte = xml.as_bytes().get(after).copied();
+        // Ensure <object does not match <objectgroup and <property does not match <properties
+        if matches!(next_byte, Some(b' ' | b'\t' | b'\n' | b'\r' | b'>' | b'/')) {
+            return Some(abs);
+        }
+        cursor = after;
+    }
+    None
+}
+
+//------------[Find closing bracket of an XML opening tag outside quotes]-------------------
+pub(super) fn find_tag_end(xml: &str, start: usize) -> Option<usize> {
+    let mut in_quotes = false;
+    for (offset, ch) in xml[start..].char_indices() {
+        match ch {
+            '"' => in_quotes = !in_quotes,
+            '>' if !in_quotes => return Some(start + offset + 1),
+            _ => {}
+        }
+    }
+    None
+}
