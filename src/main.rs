@@ -360,15 +360,20 @@ impl App {
         match self.state {
             AppState::Menu => {
                 if is_paused_view {
-                    // Frozen world retains its 2D point lighting in RenderPhase::World
+                    // Phase 1 (World): frozen world keeps its 2D point lighting
                     game.render_world(renderer, alpha);
-                    // Draw F3 overlays and Pause/Settings menus in RenderPhase::Ui after lighting so options stay bright
-                    renderer.begin_ui_phase();
-                    if game.debug_mode {
-                        game.render_ui(renderer, alpha);
-                    }
+
+                    // Phase 2 (Overlay): full-bright F3 world overlays and Pause/Settings menus get PSX/CRT
+                    renderer.begin_overlay_phase();
+                    game.render_overlay(renderer, alpha);
                     renderer.set_camera(Vec2::ZERO, UI_VIEWPORT_SIZE);
                     self.menu.render(renderer, UI_VIEWPORT_SIZE);
+
+                    // Phase 3 (Ui): sharp [F3 DEBUG] text HUD directly on swapchain
+                    if game.debug_mode {
+                        renderer.begin_ui_phase();
+                        game.render_ui(renderer);
+                    }
                 } else {
                     // Standalone menus stay 100% bright (lighting disabled) with PSX/CRT/OFF shader applied
                     renderer.set_world_lights(false, Vec2::ZERO, UI_VIEWPORT_SIZE, &[]);

@@ -242,7 +242,38 @@ impl ShaderMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderPhase {
     World,
+    Overlay,
     Ui,
+}
+
+// Per-frame GPU composition strategy for world lighting, retro shader, and overlays
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameCompositePlan {
+    Direct,
+    SinglePostPass,
+    LightingThenDirectOverlay,
+    SplitLightingAndShader,
+}
+
+//------------[Choose minimal GPU pass plan for active shader, lighting, and overlays]-------------------
+pub(crate) fn choose_composite_plan(
+    shader_mode: ShaderMode,
+    lighting_enabled: bool,
+    has_overlays: bool,
+) -> FrameCompositePlan {
+    let has_shader = shader_mode != ShaderMode::Off;
+    match (lighting_enabled, has_shader, has_overlays) {
+        // No lighting and no retro shader: draw everything straight to swapchain
+        (false, false, _) => FrameCompositePlan::Direct,
+        // Retro shader without world lighting (e.g. menus): single offscreen shader pass
+        (false, true, _) => FrameCompositePlan::SinglePostPass,
+        // Lighting active with shader OFF: light world into swapchain, then draw bright overlays
+        (true, false, _) => FrameCompositePlan::LightingThenDirectOverlay,
+        // Normal gameplay with lighting and shader but no overlays: single combined pass
+        (true, true, false) => FrameCompositePlan::SinglePostPass,
+        // Lighting + shader + overlays: split lighting and shader around full-bright overlays
+        (true, true, true) => FrameCompositePlan::SplitLightingAndShader,
+    }
 }
 
 // One contiguous slice of vertices sharing a single texture and camera space

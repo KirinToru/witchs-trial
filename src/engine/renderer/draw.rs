@@ -21,6 +21,7 @@ impl WgpuRenderer {
 
         let batches = match self.phase {
             RenderPhase::World => &mut self.world_batches,
+            RenderPhase::Overlay => &mut self.overlay_batches,
             RenderPhase::Ui => &mut self.ui_batches,
         };
 

@@ -8,13 +8,18 @@ use crate::player::PlayerForm;
 use super::Game;
 
 impl Game {
-    //------------[Render full game frame with optional F3 or note UI overlay]-------------------
+    //------------[Render full game frame across World, Overlay, and Ui phases]-------------------
     pub fn render(&self, renderer: &mut WgpuRenderer, alpha: f32) {
         self.render_world(renderer, alpha);
-        // Skip RenderPhase::Ui completely during normal play when neither F3 nor a note is open
-        if self.debug_mode || self.active_note.is_some() {
+        // Route F3 world boxes and open notes through Overlay so they stay bright and get PSX/CRT
+        if self.debug_mode || self.is_note_open() {
+            renderer.begin_overlay_phase();
+            self.render_overlay(renderer, alpha);
+        }
+        // Keep raw [F3 DEBUG] HUD panel in Ui phase so corner text stays sharp without CRT warp
+        if self.debug_mode {
             renderer.begin_ui_phase();
-            self.render_ui(renderer, alpha);
+            self.render_ui(renderer);
         }
     }
 
@@ -112,23 +117,25 @@ impl Game {
         }
     }
 
-    //------------[Render crisp F3 overlays, HUD, and note reading panel after lighting]-------------------
-    pub fn render_ui(&self, renderer: &mut WgpuRenderer, alpha: f32) {
-        if self.debug_mode {
-            let interp_camera = self.prev_camera_pos.lerp(self.camera_pos, alpha);
-            // 1. Draw world-space colliders, light markers, and probes in 512x288 world space
-            renderer.set_camera(interp_camera, self.viewport_size);
-            self.render_debug_world_overlays(renderer, interp_camera, alpha);
-
-            // 2. Draw compact F3 HUD text box in 640x360 UI space so text never clips or mixes spaces
-            renderer.set_camera(Vec2::ZERO, UI_VIEWPORT_SIZE);
-            self.render_debug_hud_panel(renderer);
+    //------------[Render full-brightness F3 world overlays and note panel for PSX/CRT pass]-------------------
+    pub fn render_overlay(&self, renderer: &mut WgpuRenderer, alpha: f32) {
+        if !self.debug_mode && !self.is_note_open() {
+            return;
         }
-
-        // Draw open note panel in UI phase so dark world ambient never dims note text
+        if self.debug_mode {
+            self.render_debug_world_overlays(renderer, alpha);
+        }
         if let Some(note) = self.active_note.and_then(|idx| self.map.notes.get(idx)) {
             self.render_note_overlay(renderer, note);
         }
+    }
+
+    //------------[Render sharp F3 diagnostic HUD directly on swapchain]-------------------
+    pub fn render_ui(&self, renderer: &mut WgpuRenderer) {
+        if !self.debug_mode {
+            return;
+        }
+        self.render_debug_hud(renderer);
     }
 
     //------------[Draw debug boxes for all visible colliders in a slice]-------------------
@@ -146,13 +153,11 @@ impl Game {
         }
     }
 
-    //------------[Draw world-space colliders, zones, crates, and player probes]-------------------
-    fn render_debug_world_overlays(
-        &self,
-        renderer: &mut WgpuRenderer,
-        interp_camera: Vec2,
-        alpha: f32,
-    ) {
+    //------------[Draw world-space colliders, zones, light markers, crates, and player probes]-------------------
+    fn render_debug_world_overlays(&self, renderer: &mut WgpuRenderer, alpha: f32) {
+        let interp_camera = self.prev_camera_pos.lerp(self.camera_pos, alpha);
+        renderer.set_camera(interp_camera, self.viewport_size);
+
         let view_box = AABB::from_pos_size(
             interp_camera - Vec2::splat(64.0),
             self.viewport_size + Vec2::splat(128.0),
@@ -277,7 +282,8 @@ impl Game {
     }
 
     //------------[Draw compact top-left F3 telemetry panel in 640x360 UI space]-------------------
-    fn render_debug_hud_panel(&self, renderer: &mut WgpuRenderer) {
+    fn render_debug_hud(&self, renderer: &mut WgpuRenderer) {
+        renderer.set_camera(Vec2::ZERO, UI_VIEWPORT_SIZE);
         let speed = self.player.vel.length();
         let dash_status = if self.player.can_dash { "READY" } else { "BUSY" };
         let step_label = if self.step_hz > 0.0 {
