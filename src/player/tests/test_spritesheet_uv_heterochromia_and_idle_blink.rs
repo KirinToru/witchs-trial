@@ -1,13 +1,18 @@
+use glam::Vec2;
+use winit::event::ElementState;
+use winit::keyboard::{KeyCode, PhysicalKey};
+use crate::engine::InputState;
+use crate::physics::AABB;
 use crate::player::render::compute_sprite_uv;
-use crate::player::PlayerState;
+use crate::player::{Player, PlayerState};
 
-//------------[Verify 2x14 Spritesheet UV Columns, Rows, Asymmetric Idle Blink, and Heterochromia]-------------------
+//------------[Verify 2x14 Spritesheet UVs, Heterochromia, Idle Blink, and Dash Sequence]-------------------
 #[test]
 fn test_spritesheet_uv_heterochromia_and_idle_blink() {
     let rows = 14.0;
     let eps = 1e-6;
 
-    // Dedicated left/right states must select col 0 (right) or col 1 (left) with u0 < u1
+    // Dedicated left/right states and frames must select col 0 (right) or col 1 (left) with u0 < u1
     let symmetric_cases = [
         (PlayerState::Idle, 0, 0, 2.40),
         (PlayerState::Run, 0, 2, 0.075),
@@ -20,9 +25,8 @@ fn test_spritesheet_uv_heterochromia_and_idle_blink() {
         (PlayerState::Push, 0, 9, 0.12),
         (PlayerState::Push, 1, 10, 0.12),
         (PlayerState::WallSlide, 0, 11, 0.15),
-        (PlayerState::DashFreeze, 0, 6, 0.22),
-        (PlayerState::Dash, 0, 12, 0.045),
-        (PlayerState::Dash, 1, 13, 0.045),
+        (PlayerState::DashFreeze, 0, 12, 0.06),
+        (PlayerState::Dash, 0, 13, 0.045),
     ];
 
     for (state, frame, expected_row, expected_dur) in symmetric_cases {
@@ -58,6 +62,50 @@ fn test_spritesheet_uv_heterochromia_and_idle_blink() {
 
     let (u0_bl, u1_bl, v0_bl, v1_bl) = compute_sprite_uv(PlayerState::Idle, 1, -1.0);
     assert!((u0_bl - 0.5).abs() < eps && (u1_bl - 0.0).abs() < eps);
-    assert!(u0_bl > u1_bl, "closed-eye row 1 must horizontally flip UVs when facing left");
+    assert!(
+        u0_bl > u1_bl,
+        "closed-eye row 1 must horizontally flip UVs when facing left"
+    );
     assert!((v0_bl - 1.0 / rows).abs() < eps && (v1_bl - 2.0 / rows).abs() < eps);
+
+    // Dash frame 1 and higher must clamp to row 6 (jumpprep) without looping back to dash2
+    assert!(!PlayerState::Dash.loops());
+    assert_eq!(PlayerState::Dash.frame_params(1).0, 6);
+    assert_eq!(PlayerState::Dash.frame_params(2).0, 6);
+
+    // Simulate real dash: DashFreeze (row 12) -> Dash frame 0 (row 13) -> frame 1 (row 6 held)
+    let floor = vec![AABB::from_pos_size(Vec2::new(0.0, 200.0), Vec2::new(800.0, 32.0))];
+    let mut player = Player::new_headless(Vec2::new(50.0, 200.0 - 26.0));
+    player.grounded = true;
+
+    let mut dash_input = InputState::new();
+    dash_input.on_key_event(PhysicalKey::Code(KeyCode::ShiftLeft), ElementState::Pressed);
+    let dt = 1.0 / 60.0;
+
+    player.update(dt, &dash_input, &floor, &[], &[], &[], &[], &mut [], &mut []);
+    assert_eq!(player.state, PlayerState::DashFreeze);
+    assert_eq!(player.state.frame_params(player.anim_frame).0, 12);
+
+    dash_input.clear_frame_edges();
+    // Finish 0.06s freeze and enter Dash frame 0 (row 13 = dash2)
+    for _ in 0..3 {
+        player.update(dt, &dash_input, &floor, &[], &[], &[], &[], &mut [], &mut []);
+    }
+    assert_eq!(player.state, PlayerState::Dash);
+    assert_eq!(player.state.frame_params(player.anim_frame).0, 13);
+
+    // Advance past 0.045s so Dash moves to row 6 (jumpprep) and holds it until end of dash
+    let mut rows_after_transition = Vec::new();
+    for _ in 0..10 {
+        player.update(dt, &dash_input, &floor, &[], &[], &[], &[], &mut [], &mut []);
+        if player.state == PlayerState::Dash {
+            rows_after_transition.push(player.state.frame_params(player.anim_frame).0);
+        }
+    }
+    assert!(rows_after_transition.contains(&6));
+    let first_six = rows_after_transition.iter().position(|&r| r == 6).unwrap();
+    assert!(
+        rows_after_transition[first_six..].iter().all(|&r| r == 6),
+        "Dash must hold jumpprep (row 6) until the end without looping back: {rows_after_transition:?}"
+    );
 }

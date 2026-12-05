@@ -48,7 +48,7 @@ The engine is structured into six modular subsystems:
 ### Subsystems Breakdown
 
 1. `engine`:
-   - `WgpuRenderer`: Hardware-accelerated 2D quad and textured sprite batch renderer built on `wgpu`. Optimizes GPU uploads via `should_upload_camera_uniform` (skipping redundant `camera_buffer` writes when viewport dimensions are unchanged), acquires the swapchain frame before writing `vertex_buffer`, handles full `CurrentSurfaceTexture` recovery (`Outdated`/`Lost`/`Timeout`/`Occluded`), and polls non-blockingly (`wgpu::PollType::Poll`).
+   - `WgpuRenderer`: Hardware-accelerated 2D quad and textured sprite batch renderer built on `wgpu`. Optimizes GPU uploads via `should_upload_camera_uniform` (skipping redundant `camera_buffer` writes when viewport dimensions are unchanged), acquires the swapchain frame before writing `vertex_buffer`, handles full `CurrentSurfaceTexture` recovery (`Outdated`/`Lost`/`Timeout`/`Occluded`), measures bitmap strings via `measure_debug_text`, and polls non-blockingly (`wgpu::PollType::Poll`).
    - `PsxUniforms` & `psx_post.wgsl`: Fullscreen post-processing pass applying authentic 15-bit RGB555 color quantization, 4x4 ordered Bayer dithering, soft scanlines, and subtle corner vignette over the rendered world and menu. Bypassed completely when disabled.
    - `AudioSystem`: Disk-and-embedded audio engine built on `rodio 0.23.0` (`wav`/`vorbis`), streaming looping music (`Menu`, `Level`) via `Decoder::new_looped` with pause control, supporting 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), and falling back silently when no audio hardware is present.
    - `assets` & `build.rs`: Hybrid resource loader powered by `include_dir`, embedding the entire `assets/` tree into the binary while checking disk overrides relative to CWD and executable location first (`build.rs` emits `cargo:rerun-if-changed=assets`).
@@ -59,24 +59,24 @@ The engine is structured into six modular subsystems:
    - `DebugFont`: Built-in bitmap font generator for diagnostic overlays and HUD telemetry.
 
 2. `game`:
-   - Coordinates active map data, player entity, pushable crates, camera follow tracking, interactive notes (`active_note`, `nearby_note`, `render_note_overlay` with optional `assets/ui/note_paper.png` override and clean simulation pause while reading), and HUD diagnostics.
+   - Coordinates active map data, player entity, pushable crates, camera follow tracking, interactive notes (`active_note`, `nearby_note`, `render_note_overlay` with optional `assets/ui/note_paper.png` override and clean simulation pause while reading), nearby checkpoint `[W]` prompts (`nearby_checkpoint`, shared `draw_interact_badge`), and compact dynamically-sized F3 HUD diagnostics (`measure_debug_text` at `0.60` scale).
    - Manages level lifecycle: initial spawn, checkpoints, bottom pit death, victory exit trigger, and death fade transitions.
    - Updates crates first via `PushableBox::update_all`, then updates the player via `Player::update`.
    - Separates world rendering batches (subject to PSX post-processing) from UI rendering batches (F3 diagnostic HUD rendered crisp).
 
 3. `player`:
    - Kinematic controller implementing variable jump height, coyote time, jump buffering, wall sliding, single wall-jump limit against the same wall, and air dashing.
-   - Visual animation controller (`PlayerState` 10-state FSM: `Idle`, `Walk`, `Run`, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `DashFreeze`, `Dash`) mapped onto a `2x14` heterochromia spritesheet (`72x504` px) with asymmetric blinking (`2.40s` / `0.15s`), speed-based `Walk`/`Run` split (`180.0 px/s`), non-blocking `JumpPrep` (`0.06s`), crate `Push` state, and left-blink UV mirroring.
+   - Visual animation controller (`PlayerState` 10-state FSM: `Idle`, `Walk`, `Run`, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `DashFreeze`, `Dash`) mapped onto a scaled `40x40` px `2x14` heterochromia spritesheet (`72x504` px) with measured opaque bounds (`compute_sprite_render_rect` keeping feet on collider bottom and `Push`/`WallSlide` hands flush against crates/walls), asymmetric blinking (`2.40s` / `0.15s`), speed-based `Walk`/`Run` split (`180.0 px/s`), non-blocking `JumpPrep` (`0.06s`), `DashFreeze` (`dash1`) -> non-looping `Dash` (`dash2` -> `jumpprep`), and left-blink UV mirroring.
    - Form transformation: supports Witch form and The Beast form with enhanced movement multipliers, wall sticking, and 2.0s damage i-frames with knockback on spike collision.
-   - Collision resolution module executing adaptive sub-stepped AABB checks against solid walls, one-way platforms, spikes, void pits, ice surfaces, and pushable crates with chain pushing.
+   - Collision resolution module executing adaptive sub-stepped AABB checks against solid walls, one-way platforms, spikes, void pits, ice surfaces, and pushable crates with flush (`0.0 px` gap) chain pushing blocked by solid walls, `Void`, and `Spike` colliders.
 
 4. `physics`:
    - `AABB`: Lightweight Axis-Aligned Bounding Box geometry primitives with intersection detection (`overlaps`) and proximity testing (`touches`).
-   - `PushableBox`: 2D physics entity with gravity, terminal velocity, ground friction (500.0 px/s^2), ice friction (110.0 px/s^2), sub-stepping, wall collisions, chain pushing, and realistic slide deceleration.
+   - `PushableBox`: 2D physics entity with gravity, terminal velocity, ground friction (500.0 px/s^2), ice friction (110.0 px/s^2), sub-stepping, front-to-back directional `update_all` sorting for flush (`0.0 px`) crate contact, treating `Void` and `Spike` tiles identically to `Solid` blocks horizontally and vertically, and realistic slide deceleration.
 
 5. `map`:
    - Custom XML/CSV parser for Tiled TMX map files loaded via `assets::load_string` (`demo.tmx`, `test_func.tmx`, `test_platforms.tmx`, `test_tilesets.tmx`, `test_traps.tmx`).
-   - Dynamic tileset resolution mapping arbitrary GIDs to texture UV atlas coordinates, while completely hiding all `TilesetKind::Main` (`ts_main`) tiles - including `Moon`, crate spawns, and `ts_main` note visuals - whenever `show_debug_tiles` (`F3`) is off.
+   - Dynamic tileset resolution mapping arbitrary GIDs to texture UV atlas coordinates, while completely hiding all `TilesetKind::Main` (`ts_main`) tiles - including crate spawns and `ts_main` note visuals - whenever `show_debug_tiles` (`F3`) is off, and rendering unactivated `InteractiveKind::Moon` items via optional `assets/items/moon.png` or `draw_procedural_moon` crescent fallback.
    - Horizontal collider merging algorithm combining adjacent solid tiles, platforms, and ice surfaces into consolidated AABB bars.
    - Decodes tile rotation flags (horizontal flip, vertical flip, diagonal flip) and transforms rotated spike hitboxes.
    - Parses interactive note objects (`NoteObject`) via `extract_note_objects` (decoding XML entities and converting Tile Object bottom-left Y coordinates) and wraps display lines with `wrap_note_text`.
@@ -141,4 +141,4 @@ To build and open the interactive documentation in your default browser:
 cargo doc --document-private-items --no-deps --open
 ```
 
-The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 67 headless unit tests across all subsystems (engine: 4, map: 9, menu: 13, physics: 4, player: 37).
+The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 69 headless unit tests across all subsystems (engine: 4, map: 9, menu: 13, physics: 5, player: 38).

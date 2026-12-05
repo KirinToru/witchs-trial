@@ -13,14 +13,14 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 
 1. **Witch Form (Default)**:
    - Balanced horizontal running speed (250 px/s) and jump height.
-   - 2x14 heterochromia sprite animation sheet supporting natural blinking (`Idle` 2.40s/0.15s), `Walk` (< 180 px/s), `Run` (>= 180 px/s), `Push`, `JumpPrep` (0.06s), `Jump`, `Fall`, `WallSlide`, `DashFreeze`, and 2-frame `Dash`.
+   - 2x14 heterochromia sprite animation sheet scaled to `40x40` px with measured opaque alignment (`Idle` natural blink 2.40s/0.15s, `Walk` < 180 px/s, `Run` >= 180 px/s, `Push`, `JumpPrep` 0.06s without input delay, `Jump`, `Fall`, `WallSlide`, `DashFreeze` `dash1`, and non-looping `Dash` `dash2` -> `jumpprep`).
    - Air dash burst with 60 ms freeze impact and velocity taper.
    - Wall sliding with speed clamping on vertical surfaces.
    - Strict 1 wall-jump limit against the same wall surface until resetting on solid ground.
    - Bunny hop momentum preservation when timing jumps upon landing.
 
 2. **The Beast Form**:
-   - Activated upon touching the Moon collectible item.
+   - Activated upon touching the Moon collectible item (rendered using optional `assets/items/moon.png` or a procedural pixel-art crescent fallback; disappears immediately on pickup and reappears on respawn/restart).
    - Augmented movement and jump capabilities (+40% horizontal speed, +25% jump velocity impulse, +35% dash speed to 810 px/s, and +50% dash duration to 0.30s).
    - Wall sticking allows gripping walls indefinitely.
    - Spike immunity buffer: on spike contact, rather than dying, reverts to Witch form with 2.0s invulnerability (i-frames) and knockback impulse.
@@ -31,13 +31,13 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 
 4. **Pushable Crates (`PushableBox`)**:
    - Heavy wooden crates that can be pushed horizontally by the player or shoved with dash momentum.
-   - Pushing multiple crates in a contiguous row (chain pushing).
+   - Pushing multiple crates in a contiguous row (chain pushing) with flush (`0.0 px` gap) crate-to-crate contact and collision resolution.
    - Realistic friction slide deceleration: releasing the push key allows the crate to smoothly coast and decelerate under ground or ice friction.
-   - Crates safely land on lethal spikes without taking damage, serving as movable stepping blocks.
+   - Crates treat both `Spike` and `Void` colliders as solid blocks (without disappearing), safely resting on top or stopping at their sides.
 
-5. **Interactive Notes (`NoteObject`)**:
+5. **Interactive Notes (`NoteObject`) & Checkpoints**:
    - Readable instructional panels placed in Tiled `<objectgroup>` layers.
-   - Standing near a note displays a `[W]` world prompt above it; pressing `W` opens the centered note panel and pauses simulation timers and movement cleanly.
+   - Standing near a note or checkpoint displays a `[W]` world prompt above it; pressing `W` near a note opens the centered note panel and pauses simulation timers cleanly, while pressing `W` near a checkpoint sets the respawn point.
    - Press `W`, `Space`, `Enter`, or `Esc` to close the panel and resume play.
    - Renders with optional `assets/ui/note_paper.png` if provided, or falls back to a dark translucent panel matching the Pause screen.
 

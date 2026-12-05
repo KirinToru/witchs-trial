@@ -120,13 +120,13 @@ jobs:
             Automated multi-platform binary release built with wgpu and winit in Rust.
 
             ## What's New Since v0.4.2
-            - **2x14 Heterochromia Character Animations:** Replaced loose frames with a 2x14 spritesheet (`72x504` px) featuring asymmetric `Idle` blinking (2.40s open / 0.15s closed), `Walk` (< 180 px/s), `Run` (>= 180 px/s), `Push`, `JumpPrep` (0.06s with zero input delay), `Jump`, `Fall`, `WallSlide`, `DashFreeze`, and 2-frame `Dash`.
-            - **Demonstration Level (`assets/maps/demo.tmx`):** Added the `demo.tmx` playable demonstration level and hid the entire `ts_main` technical layer (including `Moon` and crate markers) whenever the F3 diagnostic mode is off.
-            - **Interactive Tiled Notes (`NoteObject`):** Added world-space readable notes opened with `W`, cleanly pausing physics and timers while displayed, dismissible with `W`/`Space`/`Enter`/`Esc`, with optional `assets/ui/note_paper.png` override.
+            - **2x14 Heterochromia Character Animations:** Replaced loose frames with a scaled `40x40` 2x14 spritesheet (`72x504` px) with measured bounds keeping feet flush on the floor and `Push`/`WallSlide` hands flush against crates/walls, asymmetric `Idle` blinking (2.40s open / 0.15s closed), `Walk` (< 180 px/s), `Run` (>= 180 px/s), `Push`, `JumpPrep` (0.06s with zero input delay), `Jump`, `Fall`, `WallSlide`, `DashFreeze` (`dash1`), and non-looping `Dash` (`dash2` -> `jumpprep`).
+            - **Demonstration Level & Collectible Moon:** Added the `demo.tmx` playable demonstration level, hid the entire `ts_main` technical layer outside F3 debug mode, and added dedicated `InteractiveKind::Moon` rendering (supporting optional `assets/items/moon.png` override or procedural pixel-art crescent fallback) that hides immediately on pickup and restores on respawn.
+            - **Interactive Notes & Checkpoint Prompts:** Added world-space readable notes (`NoteObject`, `W` key, simulation pause, `W`/`Space`/`Enter`/`Esc` close, optional `assets/ui/note_paper.png` override) plus `[W]` world interaction prompts above nearby checkpoints.
+            - **Pushable Crates Physics & Collisions:** Eliminated crate-to-crate sliding/chaining gaps (`0.0 px` flush contact via front-to-back directional updates and sequential gap closure), made crates treat `Void` and `Spike` tiles as solid blocks without disappearing, and fixed rare downward floor teleportation during simultaneous push-and-jump (`f32` ULP fix).
             - **Audio Subsystem Fixes:** Fixed `level.ogg` looping playback via `Decoder::new_looped`, expanded `SfxEvent` to 14 variants across 12 `.wav` files, added `CratePush` (280 ms cooldown) and `NoteOpen` cues.
-            - **Physics & Collision Precision:** Fixed rare downward floor teleportation when simultaneously pushing a crate and jumping by eliminating `f32` ULP overlap errors during sub-stepped resolution.
-            - **macOS Metal Renderer & Packaging:** Cached `camera_buffer` uniforms, fixed swapchain surface recovery and non-blocking `PollType::Poll` frame submission (eliminating an ~871 MB GPU memory leak on Apple Silicon), and added universal binary builds (`lipo`) with ad-hoc `codesign`.
-            - **Tests & Quality:** Expanded the headless unit test suite to 67 passing tests with 0 `clippy` warnings (`-D warnings`).
+            - **Renderer, Compact F3 HUD & macOS Packaging:** Cached `camera_buffer` uniforms, fixed swapchain recovery and `PollType::Poll` (eliminating ~871 MB Metal GPU memory leak), resized F3 HUD dynamically tightly around compact `0.60`-scale text, and added universal macOS builds (`lipo`) with ad-hoc `codesign`.
+            - **Tests & Quality:** Expanded the headless unit test suite to 69 passing tests with 0 `clippy` warnings (`-D warnings`).
 
             ## Architecture Overview
             - Pure platformer precision physics with sub-stepped AABB collision detection (8 px threshold).

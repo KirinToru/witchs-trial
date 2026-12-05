@@ -1,4 +1,5 @@
 mod test_aabb_overlap;
 mod test_aabb_touches;
 mod test_box_gravity_and_landing;
-mod test_box_void_death_and_reset;
+mod test_box_treats_void_and_spikes_as_solid;
+mod test_box_to_box_flush_contact;

@@ -33,6 +33,7 @@ pub struct Game {
     death_counted: bool,
     pub active_note: Option<usize>,
     pub nearby_note: Option<usize>,
+    pub nearby_checkpoint: Option<usize>,
     pub note_paper_texture: Option<Texture>,
 }
 
@@ -90,6 +91,7 @@ impl Game {
             death_counted: false,
             active_note: None,
             nearby_note: None,
+            nearby_checkpoint: None,
             note_paper_texture,
         };
         game.snap_camera_to_player();
@@ -109,6 +111,23 @@ impl Game {
             let note_center = note.pos + note.size * 0.5;
             let dist = player_center.distance(note_center);
             if dist <= 36.0 && best.is_none_or(|(_, best_dist)| dist < best_dist) {
+                best = Some((idx, dist));
+            }
+        }
+        best.map(|(idx, _)| idx)
+    }
+
+    //------------[Find closest checkpoint within interaction range of player]-------------------
+    fn find_nearby_checkpoint(&self) -> Option<usize> {
+        let player_center = self.player.pos + self.player.size * 0.5;
+        let mut best: Option<(usize, f32)> = None;
+        for (idx, item) in self.map.interactives.iter().enumerate() {
+            if item.kind != crate::map::InteractiveKind::Checkpoint {
+                continue;
+            }
+            let item_center = item.pos + item.size * 0.5;
+            let dist = player_center.distance(item_center);
+            if dist < 36.0 && best.is_none_or(|(_, best_dist)| dist < best_dist) {
                 best = Some((idx, dist));
             }
         }
@@ -156,6 +175,7 @@ impl Game {
         self.death_counted = false;
         self.active_note = None;
         self.nearby_note = None;
+        self.nearby_checkpoint = None;
     }
 
     //------------[Load map]-------------------
@@ -188,6 +208,7 @@ impl Game {
         self.death_counted = false;
         self.active_note = None;
         self.nearby_note = None;
+        self.nearby_checkpoint = None;
     }
 
     //------------[Update FPS telemetry]-------------------
@@ -222,10 +243,15 @@ impl Game {
             return;
         }
 
-        // Track nearest readable note and open it before player movement or interactions
+        // Track nearest readable note and checkpoint before player movement or interactions
         let can_interact = !self.player.dead && self.fade_alpha < 0.95 && !self.level_finished;
         self.nearby_note = if can_interact {
             self.find_nearby_note()
+        } else {
+            None
+        };
+        self.nearby_checkpoint = if can_interact {
+            self.find_nearby_checkpoint()
         } else {
             None
         };
@@ -393,33 +419,16 @@ impl Game {
             );
         }
 
-        // Draw [W] world prompt above the nearest readable note when no note is open
+        // Draw [W] world prompt above nearby notes and checkpoints when no note is open
         if self.active_note.is_none() {
             if let Some(idx) = self.nearby_note {
                 if let Some(note) = self.map.notes.get(idx) {
-                    let label = "[W]";
-                    let scale = 0.75;
-                    let text_w = label.len() as f32 * 8.0 * scale;
-                    let text_h = 8.0 * scale;
-                    let pad_x = 4.0;
-                    let pad_y = 3.0;
-                    let badge_size = Vec2::new(text_w + pad_x * 2.0, text_h + pad_y * 2.0);
-                    let badge_pos = Vec2::new(
-                        note.pos.x + (note.size.x - badge_size.x) * 0.5,
-                        note.pos.y - badge_size.y - 4.0,
-                    );
-                    renderer.draw_debug_box(
-                        badge_pos,
-                        badge_size,
-                        [0.06, 0.06, 0.10, 0.88],
-                        [0.75, 0.75, 0.85, 0.90],
-                    );
-                    renderer.draw_debug_text(
-                        label,
-                        badge_pos + Vec2::new(pad_x, pad_y),
-                        [0.96, 0.96, 1.0, 1.0],
-                        scale,
-                    );
+                    Self::draw_interact_badge(renderer, note.pos, note.size);
+                }
+            }
+            if let Some(idx) = self.nearby_checkpoint {
+                if let Some(item) = self.map.interactives.get(idx) {
+                    Self::draw_interact_badge(renderer, item.pos, item.size);
                 }
             }
         }
@@ -430,6 +439,33 @@ impl Game {
                 self.render_note_overlay(renderer, note);
             }
         }
+    }
+
+    //------------[Draw compact [W] prompt badge centered above an interactive target]-------------------
+    fn draw_interact_badge(renderer: &mut WgpuRenderer, target_pos: Vec2, target_size: Vec2) {
+        let label = "[W]";
+        let scale = 0.75;
+        let text_w = label.len() as f32 * 8.0 * scale;
+        let text_h = 8.0 * scale;
+        let pad_x = 4.0;
+        let pad_y = 3.0;
+        let badge_size = Vec2::new(text_w + pad_x * 2.0, text_h + pad_y * 2.0);
+        let badge_pos = Vec2::new(
+            target_pos.x + (target_size.x - badge_size.x) * 0.5,
+            target_pos.y - badge_size.y - 4.0,
+        );
+        renderer.draw_debug_box(
+            badge_pos,
+            badge_size,
+            [0.06, 0.06, 0.10, 0.88],
+            [0.75, 0.75, 0.85, 0.90],
+        );
+        renderer.draw_debug_text(
+            label,
+            badge_pos + Vec2::new(pad_x, pad_y),
+            [0.96, 0.96, 1.0, 1.0],
+            scale,
+        );
     }
 
     //------------[Render centered note panel overlay with pause-style dimming]-------------------
@@ -663,16 +699,6 @@ impl Game {
         renderer.draw_quad(left_probe, probe_size, l_col);
         renderer.draw_quad(right_probe, probe_size, r_col);
 
-        // Diagnostic HUD panel
-        let panel_pos = interp_camera + Vec2::new(6.0, 6.0);
-        let panel_size = Vec2::new(330.0, 184.0);
-        renderer.draw_debug_box(
-            panel_pos,
-            panel_size,
-            [0.02, 0.03, 0.05, 0.85],
-            [0.20, 0.55, 0.90, 0.80],
-        );
-
         let speed = self.player.vel.length();
         let dash_status = if self.player.can_dash { "READY" } else { "BUSY" };
         let step_label = if self.step_hz > 0.0 {
@@ -701,7 +727,7 @@ impl Game {
         let total_crates = self.crates.len();
 
         let hud_lines = format!(
-            "[DEBUG MONITOR - F3]\nFPS: {} ({:.1} ms) | STEP: {}\nBACKEND: {} | TIMESTEP: {}\nFORM: {} | IFRAMES: {}\nBOX: {}/{} ACTIVE\nPOS: X: {:.1}, Y: {:.1}\nVEL: X: {:.1}, Y: {:.1} (SPD: {:.1})\nSTATE: {:?} | GRND: {} (ICE:{}) | FACE: {:.0}\nWALL: L:{} R:{} (LAST:{}) | SLIDE: {:.2}s\nDASH: {} | CD: {:.2}s\nMODE: {}\n[F4] CYCLE WINDOW MODE",
+            "[F3 DEBUG]\nFPS:{} ({:.1}ms) | STEP:{}\nBACKEND:{} | {}\nFORM:{} | IFRAME:{}\nBOX:{}/{}\nPOS:{:.1},{:.1}\nVEL:{:.1},{:.1} (SPD:{:.1})\nSTATE:{:?} | GRND:{} ICE:{} | FACE:{:.0}\nWALL:L:{} R:{} ({}) | SL:{:.2}s\nDASH:{} | CD:{:.2}s\nMODE:{} [F4]",
             self.fps,
             self.frame_time_ms,
             step_label,
@@ -729,11 +755,25 @@ impl Game {
             self.current_window_mode,
         );
 
+        // Compute compact panel size tightly matching rendered HUD text bounds
+        let text_scale = 0.60;
+        let pad = Vec2::splat(4.5);
+        let text_size = crate::engine::WgpuRenderer::measure_debug_text(&hud_lines, text_scale);
+        let panel_pos = interp_camera + Vec2::new(6.0, 6.0);
+        let panel_size = text_size + pad * 2.0;
+
+        renderer.draw_debug_box(
+            panel_pos,
+            panel_size,
+            [0.02, 0.03, 0.05, 0.85],
+            [0.20, 0.55, 0.90, 0.80],
+        );
+
         renderer.draw_debug_text(
             &hud_lines,
-            panel_pos + Vec2::new(6.0, 6.0),
+            panel_pos + pad,
             [0.90, 0.95, 1.00, 1.0],
-            0.80,
+            text_scale,
         );
     }
 }

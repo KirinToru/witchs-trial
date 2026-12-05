@@ -7,12 +7,12 @@ Witch's Trial is a 2D retro-style precision platformer built from scratch in Rus
 The game emphasizes tight, responsive platforming kinematics, deterministic physics simulation, and modern multi-backend graphics:
 
 - Pure 2D platformer kinematics featuring variable jump heights, coyote time, jump buffering, wall sliding, air dashing with smooth taper, and bunny hop momentum chaining.
-- 2x14 heterochromia character animation sheet (`72x504` px) driving 10 visual states (`Idle` asymmetric blinking, `Walk` below 180 px/s, `Run` at 180+ px/s, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `DashFreeze`, and 2-frame `Dash`).
-- Playable levels in `assets/maps/`: `demo.tmx` alongside test maps (`test_func.tmx`, `test_platforms.tmx`, `test_tilesets.tmx`, `test_traps.tmx`), with technical `ts_main` tiles hidden outside `F3` debug mode.
+- 2x14 heterochromia character animation sheet (`72x504` px) rendered at `40x40` px with measured opaque alignment (`Idle` blinking, `Walk` < 180 px/s, `Run` >= 180 px/s, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `DashFreeze` `dash1`, and non-looping `Dash` `dash2` -> `jumpprep`).
+- Playable levels in `assets/maps/`: `demo.tmx` alongside test maps (`test_func.tmx`, `test_platforms.tmx`, `test_tilesets.tmx`, `test_traps.tmx`), with technical `ts_main` tiles hidden outside `F3` debug mode and dedicated `Moon` collectible rendering (optional `assets/items/moon.png` or procedural crescent fallback).
 - Strict wall-jump limit preventing continuous climbing on the same vertical wall surface until grounded.
 - The Beast transformation: collecting the Moon transforms the player into The Beast, granting increased speed and jump force, wall sticking, and 2.0s invulnerability (i-frames) with knockback on spike damage instead of instant death.
 - Ice tile mechanics: slippery surfaces with low friction and acceleration, maintaining full horizontal momentum upon airborne jump.
-- Pushable crates (`PushableBox`): 2D physics with sub-stepping, realistic friction slide deceleration upon key release, multi-box contiguous chain pushing, immunity to lethal spikes, and wall blocking.
+- Pushable crates (`PushableBox`): 2D physics with sub-stepping, realistic friction slide deceleration upon key release, flush (`0.0 px` gap) chain pushing and collisions, and treating `Spike` and `Void` colliders as solid blocks without disappearing.
 - Classic PlayStation 1 (PSX) post-processing shader: 15-bit RGB555 color quantization, 4x4 ordered Bayer dithering, soft scanlines, and subtle corner vignette, with an in-game toggle in Settings.
 - Sub-stepped discrete AABB collision detection and merged horizontal collider generation to prevent ghost vertex snagging.
 - Custom rendering pipeline built on `wgpu`, supporting Vulkan, DirectX 12, Metal, and OpenGL.
@@ -43,7 +43,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 The project enforces strict code quality and unit test coverage adhering to the 1-test-per-file standard:
 
 ```bash
-# Run all 67 unit tests (engine: 4, map: 9, menu: 13, physics: 4, player: 37)
+# Run all 69 unit tests (engine: 4, map: 9, menu: 13, physics: 5, player: 38)
 cargo test
 
 # Run strict linter checks

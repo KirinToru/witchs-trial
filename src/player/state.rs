@@ -14,6 +14,11 @@ pub enum PlayerState {
 }
 
 impl PlayerState {
+    //------------[Check whether animation state loops continuously]-------------------
+    pub fn loops(self) -> bool {
+        !matches!(self, Self::Dash)
+    }
+
     //------------[Get animation frame count for state]-------------------
     pub fn frame_count(self) -> usize {
         match self {
@@ -24,7 +29,12 @@ impl PlayerState {
 
     //------------[Get spritesheet row and frame duration for current frame]-------------------
     pub fn frame_params(self, anim_frame: usize) -> (usize, f32) {
-        let idx = anim_frame % self.frame_count();
+        let count = self.frame_count();
+        let idx = if self.loops() {
+            anim_frame % count
+        } else {
+            anim_frame.min(count - 1)
+        };
         match self {
             // Asymmetric blink timing: open eyes for 2.40s, closed for 0.15s
             Self::Idle => {
@@ -41,8 +51,15 @@ impl PlayerState {
             Self::Jump => (7, 0.11),
             Self::Fall => (8, 0.11),
             Self::WallSlide => (11, 0.15),
-            Self::DashFreeze => (6, 0.22),
-            Self::Dash => (if idx == 0 { 12 } else { 13 }, 0.045),
+            // DashFreeze shows dash1, then Dash plays dash2 once and holds jumpprep
+            Self::DashFreeze => (12, 0.06),
+            Self::Dash => {
+                if idx == 0 {
+                    (13, 0.045)
+                } else {
+                    (6, 1.0)
+                }
+            }
         }
     }
 }

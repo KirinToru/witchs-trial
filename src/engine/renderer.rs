@@ -876,6 +876,29 @@ impl WgpuRenderer {
         self.draw_rect_outline(pos, size, 1.0, outline_color);
     }
 
+    //------------[Measure rendered pixel size of debug text string]-------------------
+    pub fn measure_debug_text(text: &str, scale: f32) -> Vec2 {
+        let glyph_w = 8.0 * scale;
+        let glyph_h = 8.0 * scale;
+        let line_step = glyph_h + 2.0;
+
+        let mut max_chars = 0usize;
+        let mut line_count = 0usize;
+        for line in text.split('\n') {
+            max_chars = max_chars.max(line.chars().count());
+            line_count += 1;
+        }
+
+        if line_count == 0 || max_chars == 0 {
+            return Vec2::ZERO;
+        }
+
+        Vec2::new(
+            max_chars as f32 * glyph_w,
+            (line_count - 1) as f32 * line_step + glyph_h,
+        )
+    }
+
     //------------[Draw debug text string]-------------------
     pub fn draw_debug_text(&mut self, text: &str, start_pos: Vec2, color: [f32; 4], scale: f32) {
         let glyph_w = 8.0 * scale;

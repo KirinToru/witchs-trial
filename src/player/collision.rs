@@ -90,7 +90,7 @@ impl Player {
 
             // Move and resolve along horizontal axis against walls and active crates
             self.resolve_horizontal_movement(sub_dt, solid_tiles);
-            self.resolve_horizontal_crates(sub_dt, crates, solid_tiles);
+            self.resolve_horizontal_crates(sub_dt, crates, solid_tiles, void_tiles, spike_tiles);
 
             // Move and resolve along vertical axis against walls and active crates
             self.resolve_vertical_movement(sub_dt, solid_tiles, crates);
@@ -141,6 +141,8 @@ impl Player {
         sub_dt: f32,
         crates: &mut [PushableBox],
         solid_tiles: &[AABB],
+        void_tiles: &[AABB],
+        spike_tiles: &[AABB],
     ) {
         if crates.is_empty() {
             return;
@@ -194,7 +196,7 @@ impl Player {
             return;
         }
 
-        // 2. Normal pushing (chain pushing - Variant B)
+        // 2. Normal pushing (chain pushing with flush gap closure and hazard blocking)
         let crate_center_x = crates[hit_idx].pos.x + crates[hit_idx].size.x * 0.5;
         let player_center_x = self.pos.x + self.size.x * 0.5;
         let pushing_into_crate = (self.vel.x > 0.0 && player_center_x < crate_center_x)
@@ -215,46 +217,7 @@ impl Player {
                 if self.grounded {
                     self.is_pushing_crate = true;
                 }
-                // Build chain of adjacent crates in push direction
-                let mut chain = vec![hit_idx];
-                let mut current = hit_idx;
-                loop {
-                    let mut next_crate = None;
-                    let curr_pos = crates[current].pos;
-                    let curr_size = crates[current].size;
 
-                    for (j, other) in crates.iter().enumerate() {
-                        if !other.active || chain.contains(&j) {
-                            continue;
-                        }
-                        let y_match = (other.pos.y - curr_pos.y).abs() < 24.0;
-                        if !y_match {
-                            continue;
-                        }
-                        if dir > 0.0 {
-                            let x_gap = other.pos.x - (curr_pos.x + curr_size.x);
-                            if (-1.0..=2.0).contains(&x_gap) {
-                                next_crate = Some(j);
-                                break;
-                            }
-                        } else {
-                            let x_gap = curr_pos.x - (other.pos.x + other.size.x);
-                            if (-1.0..=2.0).contains(&x_gap) {
-                                next_crate = Some(j);
-                                break;
-                            }
-                        }
-                    }
-
-                    if let Some(nxt) = next_crate {
-                        chain.push(nxt);
-                        current = nxt;
-                    } else {
-                        break;
-                    }
-                }
-
-                let lead_idx = *chain.last().unwrap();
                 let push_mult = if self.form == PlayerForm::Beast {
                     PUSH_SPEED_MULT_BEAST
                 } else {
@@ -267,28 +230,146 @@ impl Player {
                 };
                 let max_push_speed = 250.0 * speed_mult * push_mult;
                 let max_step_disp = max_push_speed * sub_dt;
-                let push_disp = dir * overlap.min(max_step_disp);
 
-                // Check walls blocking the lead crate
-                let lead_box = crates[lead_idx].aabb();
-                let mut min_wall_dist = f32::INFINITY;
+                let mut remaining_disp = overlap.min(max_step_disp);
+                let mut chain = vec![hit_idx];
+                let mut total_moved = 0.0_f32;
+                let mut blocked_by_obstacle = false;
 
-                for wall in solid_tiles {
-                    let y_match = lead_box.min.y < wall.max.y && lead_box.max.y > wall.min.y;
-                    if !y_match {
-                        continue;
+                // Close gaps to trailing/leading crates sequentially so 0.0 px contact holds
+                for _ in 0..=crates.len() {
+                    // Add crates already in flush contact (gap <= 1e-4) to current chain
+                    loop {
+                        let curr_idx = *chain.last().unwrap();
+                        let curr_pos = crates[curr_idx].pos;
+                        let curr_size = crates[curr_idx].size;
+                        let mut next_flush = None;
+
+                        for (j, other) in crates.iter().enumerate() {
+                            if !other.active || chain.contains(&j) {
+                                continue;
+                            }
+                            if (other.pos.y - curr_pos.y).abs() >= 24.0 {
+                                continue;
+                            }
+                            let x_gap = if dir > 0.0 {
+                                other.pos.x - (curr_pos.x + curr_size.x)
+                            } else {
+                                curr_pos.x - (other.pos.x + other.size.x)
+                            };
+                            if (-1.0..=1e-4).contains(&x_gap) {
+                                next_flush = Some(j);
+                                break;
+                            }
+                        }
+
+                        if let Some(nxt) = next_flush {
+                            chain.push(nxt);
+                        } else {
+                            break;
+                        }
                     }
-                    if dir > 0.0 && wall.min.x >= lead_box.max.x - 0.5 {
-                        let dist = (wall.min.x - lead_box.max.x).max(0.0);
-                        min_wall_dist = min_wall_dist.min(dist);
-                    } else if dir < 0.0 && wall.max.x <= lead_box.min.x + 0.5 {
-                        let dist = (lead_box.min.x - wall.max.x).max(0.0);
-                        min_wall_dist = min_wall_dist.min(dist);
+
+                    // Check walls, void blocks, and spikes blocking the lead crate
+                    let lead_idx = *chain.last().unwrap();
+                    let lead_box = crates[lead_idx].aabb();
+                    let mut min_wall_dist = f32::INFINITY;
+
+                    for tile in solid_tiles
+                        .iter()
+                        .chain(void_tiles.iter())
+                        .chain(spike_tiles.iter())
+                    {
+                        let y_match = lead_box.min.y < tile.max.y && lead_box.max.y > tile.min.y;
+                        if !y_match {
+                            continue;
+                        }
+                        if dir > 0.0 && tile.min.x >= lead_box.max.x - 0.5 {
+                            let dist = (tile.min.x - lead_box.max.x).max(0.0);
+                            min_wall_dist = min_wall_dist.min(dist);
+                        } else if dir < 0.0 && tile.max.x <= lead_box.min.x + 0.5 {
+                            let dist = (lead_box.min.x - tile.max.x).max(0.0);
+                            min_wall_dist = min_wall_dist.min(dist);
+                        }
                     }
+
+                    // Find closest non-chain crate ahead in the push direction
+                    let mut next_crate: Option<(usize, f32)> = None;
+                    for (j, other) in crates.iter().enumerate() {
+                        if !other.active || chain.contains(&j) {
+                            continue;
+                        }
+                        if (other.pos.y - crates[lead_idx].pos.y).abs() >= 24.0 {
+                            continue;
+                        }
+                        let dist = if dir > 0.0 && other.pos.x >= lead_box.max.x - 0.5 {
+                            (other.pos.x - lead_box.max.x).max(0.0)
+                        } else if dir < 0.0 && other.pos.x + other.size.x <= lead_box.min.x + 0.5 {
+                            (lead_box.min.x - (other.pos.x + other.size.x)).max(0.0)
+                        } else {
+                            continue;
+                        };
+                        if next_crate.is_none_or(|(_, best)| dist < best) {
+                            next_crate = Some((j, dist));
+                        }
+                    }
+
+                    if min_wall_dist <= 1e-4 {
+                        blocked_by_obstacle = true;
+                        break;
+                    }
+
+                    if let Some((next_idx, crate_dist)) = next_crate {
+                        if crate_dist < min_wall_dist && crate_dist <= remaining_disp {
+                            // Snap lead crate flush to next_idx and pull chain behind it with 0.0 px gap
+                            crates[lead_idx].pos.x = if dir > 0.0 {
+                                crates[next_idx].pos.x - crates[lead_idx].size.x
+                            } else {
+                                crates[next_idx].pos.x + crates[next_idx].size.x
+                            };
+                            for k in (0..chain.len() - 1).rev() {
+                                let prev_i = chain[k];
+                                let next_i = chain[k + 1];
+                                crates[prev_i].pos.x = if dir > 0.0 {
+                                    crates[next_i].pos.x - crates[prev_i].size.x
+                                } else {
+                                    crates[next_i].pos.x + crates[next_i].size.x
+                                };
+                            }
+                            total_moved += crate_dist;
+                            remaining_disp = (remaining_disp - crate_dist).max(0.0);
+                            chain.push(next_idx);
+                            continue;
+                        }
+                    }
+
+                    // Advance chain by remaining displacement clamped to closest wall/hazard
+                    let allowed = remaining_disp.min(min_wall_dist);
+                    if allowed > 0.0 {
+                        let signed_disp = dir * allowed;
+                        for &c_idx in &chain {
+                            crates[c_idx].pos.x += signed_disp;
+                        }
+                        // Ensure zero residual gaps inside the pushed chain
+                        for k in (0..chain.len() - 1).rev() {
+                            let prev_i = chain[k];
+                            let next_i = chain[k + 1];
+                            crates[prev_i].pos.x = if dir > 0.0 {
+                                crates[next_i].pos.x - crates[prev_i].size.x
+                            } else {
+                                crates[next_i].pos.x + crates[next_i].size.x
+                            };
+                        }
+                        total_moved += allowed;
+                    }
+                    if min_wall_dist - allowed <= 1e-4 && remaining_disp > allowed {
+                        blocked_by_obstacle = true;
+                    }
+                    break;
                 }
 
-                if min_wall_dist <= 1e-4 {
-                    // Blocked by solid wall: zero velocity and clamp position
+                // Update crate and player horizontal velocities after chain resolution
+                if blocked_by_obstacle {
                     for &c_idx in &chain {
                         crates[c_idx].vel.x = 0.0;
                     }
@@ -299,20 +380,8 @@ impl Player {
                     }
                     self.vel.x = 0.0;
                 } else {
-                    // Free to move: apply allowed push displacement
-                    let allowed_disp = if dir > 0.0 {
-                        push_disp.min(min_wall_dist)
-                    } else {
-                        push_disp.max(-min_wall_dist)
-                    };
-
                     for &c_idx in &chain {
-                        crates[c_idx].pos.x += allowed_disp;
                         crates[c_idx].vel.x = dir * max_push_speed;
-                    }
-                    // Play crate push sound only when pushing actually moves the crate
-                    if allowed_disp.abs() > 0.01 {
-                        self.pending_sfx.push(SfxEvent::CratePush);
                     }
                     if dir > 0.0 {
                         self.pos.x = crates[chain[0]].pos.x - self.size.x;
@@ -320,6 +389,11 @@ impl Player {
                         self.pos.x = crates[chain[0]].pos.x + crates[chain[0]].size.x;
                     }
                     self.vel.x = dir * max_push_speed;
+                }
+
+                // Play crate push sound only when pushing actually moved a crate
+                if total_moved > 0.01 {
+                    self.pending_sfx.push(SfxEvent::CratePush);
                 }
             }
         } else if self.vel.x == 0.0 {

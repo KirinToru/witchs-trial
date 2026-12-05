@@ -35,3 +35,4 @@ mod test_crate_push_sfx_emitted_only_when_moving;
 mod test_walk_run_and_push_animation_states;
 mod test_jump_prep_ground_vs_wall_jump;
 mod test_spritesheet_uv_heterochromia_and_idle_blink;
+mod test_sprite_render_alignment_and_size;

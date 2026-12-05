@@ -100,8 +100,8 @@ impl PushableBox {
         // Store previous position for sub-frame interpolation
         self.prev_pos = self.pos;
 
-        // Check if already in void or below map
-        if self.pos.y > map_bottom || void_tiles.iter().any(|v| self.aabb().overlaps(v)) {
+        // Check only bottom map boundary (crates treat Void and Spike tiles as solid blocks)
+        if self.pos.y > map_bottom {
             self.active = false;
             return;
         }
@@ -131,40 +131,28 @@ impl PushableBox {
         let sub_dt = dt / steps as f32;
 
         for _ in 0..steps {
-            // Check void before sub-step move
-            if self.pos.y > map_bottom || void_tiles.iter().any(|v| self.aabb().overlaps(v)) {
+            // Check bottom boundary before sub-step move
+            if self.pos.y > map_bottom {
                 self.active = false;
                 return;
             }
 
-            // Resolve horizontal movement
+            // Resolve horizontal movement against solids, void tiles, spikes, and other crates
             if self.vel.x != 0.0 {
                 self.pos.x += self.vel.x * sub_dt;
                 let mut box_aabb = self.aabb();
 
-                // Solid walls
-                for wall in solid_tiles {
-                    if box_aabb.overlaps(wall) {
-                        if self.vel.x > 0.0 {
-                            self.pos.x = wall.min.x - self.size.x;
-                        } else if self.vel.x < 0.0 {
-                            self.pos.x = wall.max.x;
+                for colliders in [solid_tiles, void_tiles, spike_tiles, other_boxes] {
+                    for blocker in colliders {
+                        if box_aabb.overlaps(blocker) {
+                            if self.vel.x > 0.0 {
+                                self.pos.x = blocker.min.x - self.size.x;
+                            } else if self.vel.x < 0.0 {
+                                self.pos.x = blocker.max.x;
+                            }
+                            self.vel.x = 0.0;
+                            box_aabb = self.aabb();
                         }
-                        self.vel.x = 0.0;
-                        box_aabb = self.aabb();
-                    }
-                }
-
-                // Other active crates
-                for other in other_boxes {
-                    if box_aabb.overlaps(other) {
-                        if self.vel.x > 0.0 {
-                            self.pos.x = other.min.x - self.size.x;
-                        } else if self.vel.x < 0.0 {
-                            self.pos.x = other.max.x;
-                        }
-                        self.vel.x = 0.0;
-                        box_aabb = self.aabb();
                     }
                 }
             }
@@ -175,33 +163,20 @@ impl PushableBox {
             self.grounded = false;
             let mut box_aabb = self.aabb();
 
-            // Solid floor/ceiling
-            for wall in solid_tiles {
-                if box_aabb.overlaps(wall) {
-                    if self.vel.y > 0.0 {
-                        self.pos.y = wall.min.y - self.size.y;
-                        self.vel.y = 0.0;
-                        self.grounded = true;
-                    } else if self.vel.y < 0.0 {
-                        self.pos.y = wall.max.y;
-                        self.vel.y = 0.0;
+            // Solid blocks, spikes, and void tiles all act as full floor/ceiling colliders for crates
+            for colliders in [solid_tiles, spike_tiles, void_tiles] {
+                for tile in colliders {
+                    if box_aabb.overlaps(tile) {
+                        if self.vel.y > 0.0 {
+                            self.pos.y = tile.min.y - self.size.y;
+                            self.vel.y = 0.0;
+                            self.grounded = true;
+                        } else if self.vel.y < 0.0 {
+                            self.pos.y = tile.max.y;
+                            self.vel.y = 0.0;
+                        }
+                        box_aabb = self.aabb();
                     }
-                    box_aabb = self.aabb();
-                }
-            }
-
-            // Spike colliders: box is immune and safely lands on top of spikes
-            for spike in spike_tiles {
-                if box_aabb.overlaps(spike) {
-                    if self.vel.y > 0.0 {
-                        self.pos.y = spike.min.y - self.size.y;
-                        self.vel.y = 0.0;
-                        self.grounded = true;
-                    } else if self.vel.y < 0.0 {
-                        self.pos.y = spike.max.y;
-                        self.vel.y = 0.0;
-                    }
-                    box_aabb = self.aabb();
                 }
             }
 
@@ -247,17 +222,22 @@ impl PushableBox {
                     Vec2::new(self.pos.x + 2.0, self.pos.y + self.size.y),
                     Vec2::new(self.size.x - 4.0, 1.0),
                 );
-                let on_solid = solid_tiles.iter().any(|w| ground_probe.overlaps(w));
-                let on_spike = spike_tiles.iter().any(|s| ground_probe.overlaps(s));
-                let on_plat = one_way_platforms.iter().any(|p| ground_probe.overlaps(p));
-                let on_box = other_boxes.iter().any(|o| ground_probe.overlaps(o));
-                if on_solid || on_spike || on_plat || on_box {
+                let on_ground = [
+                    solid_tiles,
+                    spike_tiles,
+                    void_tiles,
+                    one_way_platforms,
+                    other_boxes,
+                ]
+                .iter()
+                .any(|list| list.iter().any(|c| ground_probe.overlaps(c)));
+                if on_ground {
                     self.grounded = true;
                 }
             }
 
-            // Check void after sub-step move
-            if self.pos.y > map_bottom || void_tiles.iter().any(|v| self.aabb().overlaps(v)) {
+            // Check bottom boundary after sub-step move
+            if self.pos.y > map_bottom {
                 self.active = false;
                 return;
             }
@@ -267,7 +247,7 @@ impl PushableBox {
         self.on_ice = self.check_on_ice(ice_tiles);
     }
 
-    //------------[Update all active pushable crates]-------------------
+    //------------[Update all active pushable crates in directional front-to-back order]-------------------
     pub fn update_all(
         crates: &mut [PushableBox],
         dt: f32,
@@ -279,7 +259,42 @@ impl PushableBox {
         map_bottom: f32,
     ) {
         let count = crates.len();
-        for i in 0..count {
+        // Sort front-most moving crates first so trailing crates close gaps to 0.0 px cleanly
+        let mut order: Vec<usize> = (0..count).collect();
+        order.sort_by(|&a, &b| {
+            let ca = &crates[a];
+            let cb = &crates[b];
+            let bucket = |c: &PushableBox| -> u8 {
+                if c.vel.x > 0.0 {
+                    0
+                } else if c.vel.x < 0.0 {
+                    1
+                } else {
+                    2
+                }
+            };
+            let ba = bucket(ca);
+            let bb = bucket(cb);
+            ba.cmp(&bb).then_with(|| match ba {
+                0 => cb
+                    .pos
+                    .x
+                    .total_cmp(&ca.pos.x)
+                    .then_with(|| cb.pos.y.total_cmp(&ca.pos.y)),
+                1 => ca
+                    .pos
+                    .x
+                    .total_cmp(&cb.pos.x)
+                    .then_with(|| cb.pos.y.total_cmp(&ca.pos.y)),
+                _ => cb
+                    .pos
+                    .y
+                    .total_cmp(&ca.pos.y)
+                    .then_with(|| ca.pos.x.total_cmp(&cb.pos.x)),
+            })
+        });
+
+        for i in order {
             if !crates[i].active {
                 continue;
             }

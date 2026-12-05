@@ -831,19 +831,28 @@ impl Player {
             self.anim_frame = 0;
         }
 
-        // Advance sprite animation using per-frame durations (asymmetric Idle blink)
+        // Advance sprite animation using per-frame durations (non-looping states hold final frame)
         let frame_count = self.state.frame_count();
+        let loops = self.state.loops();
         self.anim_timer += dt;
         loop {
+            if !loops && self.anim_frame + 1 >= frame_count {
+                self.anim_timer = 0.0;
+                break;
+            }
             let (_, current_frame_duration) = self.state.frame_params(self.anim_frame);
             if self.anim_timer < current_frame_duration {
                 break;
             }
             self.anim_timer -= current_frame_duration;
-            self.anim_frame = (self.anim_frame + 1) % frame_count;
+            if loops {
+                self.anim_frame = (self.anim_frame + 1) % frame_count;
+            } else {
+                self.anim_frame = (self.anim_frame + 1).min(frame_count - 1);
+            }
         }
         if self.anim_frame >= frame_count {
-            self.anim_frame = 0;
+            self.anim_frame = if loops { 0 } else { frame_count - 1 };
         }
     }
 }
