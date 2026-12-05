@@ -54,7 +54,71 @@ pub struct CameraUniform {
 pub struct PsxUniforms {
     pub resolution: [f32; 2],
     pub virtual_scale: f32,
-    pub _pad: f32,
+    pub shader_mode: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShaderMode {
+    Psx,
+    Crt,
+    Off,
+}
+
+impl ShaderMode {
+    //------------[Cycle forward through shader modes: PSX -> CRT -> OFF -> PSX]-------------------
+    pub fn next(self) -> Self {
+        match self {
+            Self::Psx => Self::Crt,
+            Self::Crt => Self::Off,
+            Self::Off => Self::Psx,
+        }
+    }
+
+    //------------[Cycle backward through shader modes: PSX -> OFF -> CRT -> PSX]-------------------
+    pub fn prev(self) -> Self {
+        match self {
+            Self::Psx => Self::Off,
+            Self::Off => Self::Crt,
+            Self::Crt => Self::Psx,
+        }
+    }
+
+    //------------[Get short display label for settings menu]-------------------
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Psx => "PSX",
+            Self::Crt => "CRT",
+            Self::Off => "OFF",
+        }
+    }
+
+    //------------[Convert shader mode to WGSL uniform integer code]-------------------
+    pub fn as_u32(self) -> u32 {
+        match self {
+            Self::Off => 0,
+            Self::Psx => 1,
+            Self::Crt => 2,
+        }
+    }
+
+    //------------[Get lowercase config string for settings.cfg]-------------------
+    pub fn config_value(self) -> &'static str {
+        match self {
+            Self::Psx => "psx",
+            Self::Crt => "crt",
+            Self::Off => "off",
+        }
+    }
+
+    //------------[Parse shader mode from settings.cfg value]-------------------
+    pub fn parse_config(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "psx" => Some(Self::Psx),
+            "crt" => Some(Self::Crt),
+            "off" => Some(Self::Off),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

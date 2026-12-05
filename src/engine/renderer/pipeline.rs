@@ -1,7 +1,9 @@
 //! GPU pipeline, bind group, and offscreen PSX target builders for the 2D renderer.
 
 use glam::Vec2;
-use super::types::{CameraUniform, PsxUniforms, UI_VIEWPORT_SIZE, Vertex, ortho_projection};
+use super::types::{
+    CameraUniform, PsxUniforms, ShaderMode, UI_VIEWPORT_SIZE, Vertex, ortho_projection,
+};
 
 const WORLD_SHADER_WGSL: &str = r#"
 struct CameraUniform {
@@ -206,8 +208,12 @@ pub(super) fn create_offscreen_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-//------------[Compute PSX shader uniform values for content resolution]-------------------
-pub(super) fn build_psx_uniforms(content_width: u32, content_height: u32) -> PsxUniforms {
+//------------[Compute post-processing shader uniform values for active mode and resolution]-------------------
+pub(super) fn build_psx_uniforms(
+    content_width: u32,
+    content_height: u32,
+    shader_mode: ShaderMode,
+) -> PsxUniforms {
     let w = content_width.max(1) as f32;
     let h = content_height.max(1) as f32;
     // Match integer pixel scale against 360p reference height (2x at 720p, 3x at 1080p)
@@ -215,7 +221,7 @@ pub(super) fn build_psx_uniforms(content_width: u32, content_height: u32) -> Psx
     PsxUniforms {
         resolution: [w, h],
         virtual_scale,
-        _pad: 0.0,
+        shader_mode: shader_mode.as_u32(),
     }
 }
 

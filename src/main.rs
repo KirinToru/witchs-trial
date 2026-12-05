@@ -166,7 +166,7 @@ impl App {
                 self.last_windowed_size,
             );
             renderer.set_vsync(self.menu.settings.vsync);
-            renderer.set_psx_shader(self.menu.settings.psx_shader);
+            renderer.set_shader_mode(self.menu.settings.shader_mode);
         }
         self.audio.set_music_volume(self.menu.settings.music_volume);
         self.audio.set_sfx_volume(self.menu.settings.sfx_volume);
@@ -415,7 +415,7 @@ impl ApplicationHandler for App {
         let mut renderer =
             WgpuRenderer::new_with_backend(window, self.menu.settings.graphics_backend);
         renderer.set_vsync(self.menu.settings.vsync);
-        renderer.set_psx_shader(self.menu.settings.psx_shader);
+        renderer.set_shader_mode(self.menu.settings.shader_mode);
 
         let current_size = renderer.window.inner_size();
         if current_size.width > 0

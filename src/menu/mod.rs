@@ -110,7 +110,7 @@ impl MenuSystem {
         items.extend_from_slice(&[
             SettingItem::TimestepMode,
             SettingItem::AutoBhop,
-            SettingItem::PsxShader,
+            SettingItem::Shader,
             SettingItem::MusicVolume,
             SettingItem::SfxVolume,
             SettingItem::GraphicsBackend,
@@ -132,7 +132,9 @@ impl MenuSystem {
                 self.settings.timestep_mode = self.settings.timestep_mode.next();
             }
             SettingItem::AutoBhop => self.settings.auto_bhop = !self.settings.auto_bhop,
-            SettingItem::PsxShader => self.settings.psx_shader = !self.settings.psx_shader,
+            SettingItem::Shader => {
+                self.settings.shader_mode = self.settings.shader_mode.next();
+            }
             SettingItem::MusicVolume => {
                 // Clamp at 100% with Right arrow, wrap to 0% with Enter/Space
                 if wrap_volume && self.settings.music_volume >= 100 {
@@ -173,7 +175,9 @@ impl MenuSystem {
                 self.settings.timestep_mode = self.settings.timestep_mode.prev();
             }
             SettingItem::AutoBhop => self.settings.auto_bhop = !self.settings.auto_bhop,
-            SettingItem::PsxShader => self.settings.psx_shader = !self.settings.psx_shader,
+            SettingItem::Shader => {
+                self.settings.shader_mode = self.settings.shader_mode.prev();
+            }
             SettingItem::MusicVolume => {
                 self.settings.music_volume = self.settings.music_volume.saturating_sub(10);
             }

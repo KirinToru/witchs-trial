@@ -305,8 +305,8 @@ impl MenuSystem {
             SettingItem::AutoBhop => {
                 format!("Auto Bunny Hop:     < {} >", on_off(self.settings.auto_bhop))
             }
-            SettingItem::PsxShader => {
-                format!("PSX Shader:         < {} >", on_off(self.settings.psx_shader))
+            SettingItem::Shader => {
+                format!("Shader:             < {} >", self.settings.shader_mode.label())
             }
             SettingItem::MusicVolume => {
                 format!("Music Volume:       < {}% >", self.settings.music_volume)

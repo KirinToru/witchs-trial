@@ -1,15 +1,28 @@
-//------------[PSX retro post-processing shader in WGSL]-------------------
+//------------[Retro PSX and CRT post-processing shader in WGSL]-------------------
 
-// Configuration constants for tuning PSX aesthetics
-const COLOR_STEPS: f32 = 31.0;
-const DITHER_STRENGTH: f32 = 0.65;
-const SCANLINE_STRENGTH: f32 = 0.07;
-const VIGNETTE_STRENGTH: f32 = 0.18;
+// Shader mode codes matching Rust ShaderMode::as_u32()
+const MODE_PSX: u32 = 1u;
+const MODE_CRT: u32 = 2u;
+
+// Classic PlayStation 1 (PSX) tuning constants
+const PSX_COLOR_STEPS: f32 = 31.0;
+const PSX_DITHER_STRENGTH: f32 = 0.65;
+const PSX_SCANLINE_STRENGTH: f32 = 0.07;
+const PSX_VIGNETTE_STRENGTH: f32 = 0.18;
+
+// Aggressive retro CRT tuning constants
+const CRT_CURVATURE: f32 = 0.065;
+const CRT_COLOR_STEPS: f32 = 15.0;
+const CRT_DITHER_STRENGTH: f32 = 0.90;
+const CRT_SCANLINE_STRENGTH: f32 = 0.24;
+const CRT_VIGNETTE_STRENGTH: f32 = 0.36;
+const CRT_CONTRAST: f32 = 1.14;
+const CRT_VIRTUAL_SCAN_ROWS: f32 = 288.0;
 
 struct PsxUniforms {
     resolution: vec2<f32>,
     virtual_scale: f32,
-    _pad: f32,
+    shader_mode: u32,
 };
 
 @group(0) @binding(0)
@@ -54,30 +67,101 @@ fn get_bayer_4x4(x: u32, y: u32) -> f32 {
     return bayer[idx];
 }
 
-//------------[PSX fragment shader with 15-bit color quantization and Bayer dithering]-------------------
-@fragment
-fn fs_post(in: VertexOutput) -> @location(0) vec4<f32> {
+//------------[Apply classic PSX 15-bit quantization, Bayer dithering, and soft scanlines]-------------------
+fn shade_psx(in: VertexOutput) -> vec4<f32> {
     // 1:1 texture sampling for crisp text and platform edges
-    let color = textureSample(t_scene, s_scene, in.uv);
+    let color = textureSampleLevel(t_scene, s_scene, in.uv, 0.0);
 
     // Virtual pixel grid coordinates aligned to game resolution
     let vcoord = floor(in.position.xy / uniforms.virtual_scale);
 
     // 15-bit RGB555 color quantization (31 steps) with ordered Bayer dithering
     let bayer_val = get_bayer_4x4(u32(vcoord.x), u32(vcoord.y));
-    let dither_offset = bayer_val * (DITHER_STRENGTH / COLOR_STEPS);
+    let dither_offset = bayer_val * (PSX_DITHER_STRENGTH / PSX_COLOR_STEPS);
     let rgb_dithered = clamp(color.rgb + vec3<f32>(dither_offset), vec3<f32>(0.0), vec3<f32>(1.0));
-    var quantized = floor(rgb_dithered * COLOR_STEPS + 0.5) / COLOR_STEPS;
+    var quantized = floor(rgb_dithered * PSX_COLOR_STEPS + 0.5) / PSX_COLOR_STEPS;
     quantized = clamp(quantized, vec3<f32>(0.0), vec3<f32>(1.0));
 
     // Subtle soft scanlines on alternating screen rows
-    let scanline = 1.0 - (f32(u32(in.position.y) & 1u) * SCANLINE_STRENGTH);
+    let scanline = 1.0 - (f32(u32(in.position.y) & 1u) * PSX_SCANLINE_STRENGTH);
     quantized = quantized * scanline;
 
     // Gentle corner vignette
     let dist = length(in.uv - vec2<f32>(0.5, 0.5));
-    let vignette = 1.0 - smoothstep(0.40, 0.75, dist) * VIGNETTE_STRENGTH;
+    let vignette = 1.0 - smoothstep(0.40, 0.75, dist) * PSX_VIGNETTE_STRENGTH;
     quantized = quantized * vignette;
 
     return vec4<f32>(quantized, color.a);
+}
+
+//------------[Apply aggressive CRT curvature, RGB shift, phosphor mask, and 12-bit dithering]-------------------
+fn shade_crt(in: VertexOutput) -> vec4<f32> {
+    // Bend UV coordinates gently outward from screen center for classic CRT glass curvature
+    let centered = in.uv * 2.0 - vec2<f32>(1.0, 1.0);
+    let r2 = dot(centered, centered);
+    let crt_uv = (centered * (1.0 + CRT_CURVATURE * r2)) * 0.5 + vec2<f32>(0.5, 0.5);
+
+    // Draw clean black bezel outside curved screen bounds
+    if (crt_uv.x < 0.0 || crt_uv.x > 1.0 || crt_uv.y < 0.0 || crt_uv.y > 1.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+
+    // RGB chromatic aberration: shift red and blue opposite ways (~1.0-1.5 px, stronger near edges)
+    let pixel_step = 1.0 / max(uniforms.resolution.x, 1.0);
+    let radial = clamp(length(centered), 0.0, 1.414);
+    let chroma_offset = (1.0 + 0.35 * radial) * pixel_step;
+
+    let uv_r = clamp(crt_uv + vec2<f32>(chroma_offset, 0.0), vec2<f32>(0.0), vec2<f32>(1.0));
+    let uv_b = clamp(crt_uv - vec2<f32>(chroma_offset, 0.0), vec2<f32>(0.0), vec2<f32>(1.0));
+
+    let sample_r = textureSampleLevel(t_scene, s_scene, uv_r, 0.0).r;
+    let sample_ga = textureSampleLevel(t_scene, s_scene, crt_uv, 0.0);
+    let sample_b = textureSampleLevel(t_scene, s_scene, uv_b, 0.0).b;
+    let raw_rgb = vec3<f32>(sample_r, sample_ga.g, sample_b);
+
+    // Lock 4x4 Bayer dithering to curved virtual pixels and quantize to 16 levels per channel (12-bit style)
+    let virtual_res = max(uniforms.resolution / max(uniforms.virtual_scale, 1.0), vec2<f32>(1.0));
+    let vcoord = floor(crt_uv * virtual_res);
+    let bayer_val = get_bayer_4x4(u32(vcoord.x), u32(vcoord.y));
+    let dither_offset = bayer_val * (CRT_DITHER_STRENGTH / CRT_COLOR_STEPS);
+    let rgb_dithered = clamp(raw_rgb + vec3<f32>(dither_offset), vec3<f32>(0.0), vec3<f32>(1.0));
+    var out_rgb = floor(rgb_dithered * CRT_COLOR_STEPS + 0.5) / CRT_COLOR_STEPS;
+
+    // Slight contrast boost to deepen shadows while preserving menu and note text legibility
+    out_rgb = clamp((out_rgb - vec3<f32>(0.5)) * CRT_CONTRAST + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
+
+    // Strong horizontal scanline rhythm aligned to 288 virtual world scan rows
+    let scan_wave = 0.5 + 0.5 * sin(crt_uv.y * CRT_VIRTUAL_SCAN_ROWS * 6.2831853);
+    let scanline = 1.0 - CRT_SCANLINE_STRENGTH * (1.0 - scan_wave);
+
+    // Subtle vertical RGB phosphor triad mask repeating every 3 physical pixels
+    let triad = u32(in.position.x) % 3u;
+    var phosphor = vec3<f32>(0.92, 0.92, 1.06);
+    if (triad == 0u) {
+        phosphor = vec3<f32>(1.06, 0.92, 0.92);
+    } else if (triad == 1u) {
+        phosphor = vec3<f32>(0.92, 1.06, 0.92);
+    }
+    out_rgb = out_rgb * scanline * phosphor;
+
+    // Deeper corner vignette and soft border anti-aliasing at curved edge
+    let dist = length(crt_uv - vec2<f32>(0.5, 0.5));
+    let vignette = 1.0 - smoothstep(0.32, 0.78, dist) * CRT_VIGNETTE_STRENGTH;
+    let edge_dist = min(min(crt_uv.x, 1.0 - crt_uv.x), min(crt_uv.y, 1.0 - crt_uv.y));
+    let border_aa = smoothstep(0.0, 0.004, edge_dist);
+    out_rgb = clamp(out_rgb * vignette * border_aa, vec3<f32>(0.0), vec3<f32>(1.0));
+
+    return vec4<f32>(out_rgb, sample_ga.a);
+}
+
+//------------[Select active post-processing shader pass from uniform mode]-------------------
+@fragment
+fn fs_post(in: VertexOutput) -> @location(0) vec4<f32> {
+    if (uniforms.shader_mode == MODE_CRT) {
+        return shade_crt(in);
+    }
+    if (uniforms.shader_mode == MODE_PSX) {
+        return shade_psx(in);
+    }
+    return textureSampleLevel(t_scene, s_scene, in.uv, 0.0);
 }

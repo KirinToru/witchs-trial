@@ -10,7 +10,7 @@ use winit::window::Window;
 use crate::engine::Texture;
 
 pub use types::{
-    GraphicsBackendOption, RenderPhase, UI_VIEWPORT_SIZE, WORLD_VIEWPORT_SIZE,
+    GraphicsBackendOption, RenderPhase, ShaderMode, UI_VIEWPORT_SIZE, WORLD_VIEWPORT_SIZE,
 };
 pub(crate) use types::{compute_aspect_viewport, should_upload_camera_uniform};
 
@@ -25,7 +25,7 @@ pub struct WgpuRenderer {
     pub texture_bind_group_layout: wgpu::BindGroupLayout,
     pub active_backend_name: String,
     pub supported_present_modes: Vec<wgpu::PresentMode>,
-    pub psx_shader: bool,
+    pub shader_mode: ShaderMode,
     pub phase: RenderPhase,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
@@ -168,7 +168,8 @@ impl WgpuRenderer {
             pipeline::create_offscreen_view(&device, surface_config.format, content_w, content_h);
         let offscreen_sampler = pipeline::create_offscreen_sampler(&device);
 
-        let psx_uniforms = pipeline::build_psx_uniforms(content_w, content_h);
+        let default_shader_mode = ShaderMode::Psx;
+        let psx_uniforms = pipeline::build_psx_uniforms(content_w, content_h, default_shader_mode);
         let psx_uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("psx_uniform_buffer"),
             size: std::mem::size_of::<PsxUniforms>() as wgpu::BufferAddress,
@@ -197,7 +198,7 @@ impl WgpuRenderer {
             texture_bind_group_layout,
             active_backend_name,
             supported_present_modes: surface_caps.present_modes,
-            psx_shader: true,
+            shader_mode: default_shader_mode,
             phase: RenderPhase::World,
             camera_buffer,
             camera_bind_group,
@@ -270,7 +271,8 @@ impl WgpuRenderer {
                 &self.offscreen_sampler,
             );
 
-            let uniforms = pipeline::build_psx_uniforms(content_size.0, content_size.1);
+            let uniforms =
+                pipeline::build_psx_uniforms(content_size.0, content_size.1, self.shader_mode);
             self.queue
                 .write_buffer(&self.psx_uniform_buffer, 0, bytemuck::cast_slice(&[uniforms]));
         }
@@ -348,9 +350,22 @@ impl WgpuRenderer {
         self.phase = RenderPhase::Ui;
     }
 
-    //------------[Toggle PSX post-processing shader]-------------------
-    pub fn set_psx_shader(&mut self, enabled: bool) {
-        self.psx_shader = enabled;
+    //------------[Update post-processing shader mode and upload uniform only when changed]-------------------
+    pub fn set_shader_mode(&mut self, mode: ShaderMode) {
+        if self.shader_mode == mode {
+            return;
+        }
+        self.shader_mode = mode;
+        let uniforms = pipeline::build_psx_uniforms(
+            self.offscreen_size.0,
+            self.offscreen_size.1,
+            self.shader_mode,
+        );
+        self.queue.write_buffer(
+            &self.psx_uniform_buffer,
+            0,
+            bytemuck::cast_slice(&[uniforms]),
+        );
     }
 
     //------------[Encode one batch list into a render pass with optional 16:9 viewport]-------------------
@@ -462,7 +477,7 @@ impl WgpuRenderer {
             compute_aspect_viewport(self.surface_config.width, self.surface_config.height);
         let has_valid_vp = aspect_vp.2 >= 1.0 && aspect_vp.3 >= 1.0;
 
-        if has_valid_vp && self.psx_shader && !self.world_batches.is_empty() {
+        if has_valid_vp && self.shader_mode != ShaderMode::Off && !self.world_batches.is_empty() {
             // Pass 1: Render world into 16:9 offscreen scene texture
             self.encode_batch_pass(
                 &mut encoder,

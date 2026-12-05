@@ -67,7 +67,7 @@ The in-game Settings menu allows adjusting:
 - **Lock FPS**: Unlimited, 30, 60, 90, 120, 144, 165, 180, 240, 300 FPS.
 - **Timestep Mode**: Dynamic or fixed tick rates (30 Hz to 300 Hz) with sub-frame interpolation.
 - **Auto Bunny Hop**: Automatically buffers continuous jumps when holding Space.
-- **PSX Shader**: Toggles the classic PlayStation 1 post-processing effect featuring 15-bit color quantization, 4x4 ordered Bayer dithering, soft scanlines, and subtle corner vignette (zero GPU overhead when disabled).
+- **Shader**: Cycles between `PSX` (classic 15-bit RGB555 color quantization, 4x4 Bayer dithering, soft scanlines, subtle vignette), `CRT` (aggressive retro CRT with gentle screen curvature, RGB chromatic aberration, strong scanlines, vertical RGB phosphor mask, 12-bit dithering, contrast lift, and deeper vignette), and `OFF` (raw pixel art with zero post-processing pass overhead).
 - **Music Volume**: Adjusts background music volume from 0% to 100% in 10% increments (default 70%; pauses automatically during Pause).
 - **SFX Volume**: Adjusts gameplay and menu sound effect volume from 0% to 100% in 10% increments (default 80%).
 - **Graphics Backend**: Auto, Vulkan, DirectX 12, Metal, OpenGL (applies on game restart).

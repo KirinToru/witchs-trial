@@ -13,7 +13,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 - The Beast transformation: collecting the Moon transforms the player into The Beast, granting increased speed and jump force, wall sticking, and 2.0s invulnerability (i-frames) with knockback on spike damage instead of instant death.
 - Ice tile mechanics: slippery surfaces with low friction and acceleration, maintaining full horizontal momentum upon airborne jump.
 - Pushable crates (`PushableBox`): 2D physics with sub-stepping, realistic friction slide deceleration upon key release, flush (`0.0 px` gap) chain pushing and collisions, and treating `Spike` and `Void` colliders as solid blocks without disappearing.
-- Classic PlayStation 1 (PSX) post-processing shader: 15-bit RGB555 color quantization, 4x4 ordered Bayer dithering, soft scanlines, and subtle corner vignette, with an in-game toggle in Settings.
+- Retro post-processing shaders (`Shader: PSX / CRT / OFF` in Settings): classic PlayStation 1 (PSX) 15-bit RGB555 quantization with 4x4 Bayer dithering and soft scanlines, an aggressive CRT mode with gentle screen curvature, RGB chromatic aberration, strong scanlines, vertical phosphor mask, 12-bit dithering, and deeper vignette, or OFF for crisp raw pixel art with zero extra pass overhead.
 - Sub-stepped discrete AABB collision detection and merged horizontal collider generation to prevent ghost vertex snagging.
 - Custom rendering pipeline built on `wgpu`, supporting Vulkan, DirectX 12, Metal, and OpenGL.
 - Disk-and-embedded audio subsystem powered by `rodio 0.23.0` (`wav`/`vorbis`), supporting looping menu/level music via `Decoder::new_looped` with pause control, 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), independent `Music Volume` / `SFX Volume` sliders (0-100%), and silent headless fallback.
@@ -43,7 +43,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 The project enforces strict code quality and unit test coverage adhering to the 1-test-per-file standard:
 
 ```bash
-# Run all 70 unit tests (engine: 4, map: 9, menu: 13, physics: 5, player: 39)
+# Run all 72 unit tests (engine: 5, game: 1, map: 9, menu: 13, physics: 5, player: 39)
 cargo test
 
 # Run strict linter checks

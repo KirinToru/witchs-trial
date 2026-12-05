@@ -49,7 +49,7 @@ The engine is structured into six modular subsystems:
 
 1. `engine`:
    - `renderer/` (`mod.rs`, `types.rs`, `pipeline.rs`, `draw.rs`): Hardware-accelerated 2D quad and textured sprite batch renderer built on `wgpu`. Defines `WORLD_VIEWPORT_SIZE` (`512x288`, 16:9) and `UI_VIEWPORT_SIZE` (`640x360`, 16:9), preserves strict `16:9` aspect ratio with centered letterbox/pillarbox viewports (`compute_aspect_viewport`) across non-16:9 windows while filling `1280x720` and `1920x1080` at 100%, uses a dedicated pre-uploaded `640x360` UI camera bind group alongside lazy `camera_buffer` uploads (`should_upload_camera_uniform`), acquires the swapchain frame before writing `vertex_buffer`, handles full `CurrentSurfaceTexture` recovery (`Outdated`/`Lost`/`Timeout`/`Occluded`), measures bitmap strings via `measure_debug_text`, and polls non-blockingly (`wgpu::PollType::Poll`).
-   - `PsxUniforms` & `psx_post.wgsl`: Fullscreen post-processing pass rendered strictly inside the active `16:9` content rectangle, applying authentic 15-bit RGB555 color quantization, 4x4 ordered Bayer dithering, soft scanlines, and subtle corner vignette over the rendered world and menu. Bypassed completely when disabled.
+   - `PsxUniforms`, `ShaderMode` (`Psx`, `Crt`, `Off`), & `psx_post.wgsl`: Fullscreen post-processing pass rendered strictly inside the active `16:9` content rectangle. Supports `PSX` (15-bit RGB555 quantization, 4x4 ordered Bayer dithering, soft scanlines, subtle corner vignette) and aggressive `CRT` (gentle ~0.065 barrel curvature with black outer bounds, RGB chromatic aberration, strong scanlines, 3-pixel vertical RGB phosphor mask, 12-bit 16-level quantization with boosted 4x4 Bayer dithering, contrast lift, and deeper vignette). Bypassed completely when set to `OFF`; changing modes uploads `psx_uniform_buffer` only on actual change.
    - `AudioSystem`: Disk-and-embedded audio engine built on `rodio 0.23.0` (`wav`/`vorbis`), streaming looping music (`Menu`, `Level`) via `Decoder::new_looped` with pause control, supporting 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), preventing retry/log spam on missing tracks, and falling back silently when no audio hardware is present.
    - `assets` & `build.rs`: Hybrid resource loader powered by `include_dir`, embedding the entire `assets/` tree into the binary while checking disk overrides relative to CWD and executable location first (`build.rs` emits `cargo:rerun-if-changed=assets`).
    - `InputState`: Bitmask-driven keyboard state tracking single-frame edges, continuous presses, and full key clear on focus loss (`clear_all`).
@@ -83,7 +83,7 @@ The engine is structured into six modular subsystems:
 
 6. `menu/` (`mod.rs`, `types.rs`, `render.rs`):
    - Keyboard-driven UI rendered in `UI_VIEWPORT_SIZE` (`640x360`), supporting Main, Map Select, Settings, Pause, and Level Complete screens via shared layout and row helpers.
-   - Handles real-time adjustments of window mode, VSync, target FPS lock, timestep simulation modes, auto-bhop toggles, PSX post-processing shader, Music/SFX volume sliders, and GPU backend selection.
+   - Handles real-time adjustments of window mode, VSync, target FPS lock, timestep simulation modes, auto-bhop toggles, shader mode (`PSX`, `CRT`, `OFF`), Music/SFX volume sliders, and GPU backend selection.
    - Persistent settings storage via `settings.cfg` resolved alongside the executable (`settings_file_path()`), logging warnings on I/O errors.
 
 ---

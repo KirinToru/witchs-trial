@@ -1,4 +1,4 @@
-use crate::engine::GraphicsBackendOption;
+use crate::engine::{GraphicsBackendOption, ShaderMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowDisplayMode {
@@ -202,7 +202,7 @@ pub enum SettingItem {
     FpsLock,
     TimestepMode,
     AutoBhop,
-    PsxShader,
+    Shader,
     MusicVolume,
     SfxVolume,
     GraphicsBackend,
@@ -225,7 +225,7 @@ pub struct GameSettings {
     pub match_timestep: bool,
     pub timestep_mode: TimestepMode,
     pub auto_bhop: bool,
-    pub psx_shader: bool,
+    pub shader_mode: ShaderMode,
     pub music_volume: u8,
     pub sfx_volume: u8,
     pub graphics_backend: GraphicsBackendOption,
@@ -241,7 +241,7 @@ impl Default for GameSettings {
             match_timestep: false,
             timestep_mode: TimestepMode::Dynamic,
             auto_bhop: true,
-            psx_shader: true,
+            shader_mode: ShaderMode::Psx,
             music_volume: 70,
             sfx_volume: 80,
             graphics_backend: GraphicsBackendOption::Auto,
@@ -306,8 +306,19 @@ impl GameSettings {
                     "auto_bhop" => {
                         self.auto_bhop = v.eq_ignore_ascii_case("true");
                     }
+                    "shader_mode" => {
+                        // Parse psx|crt|off safely; keep current/default mode on invalid input
+                        if let Some(mode) = ShaderMode::parse_config(v) {
+                            self.shader_mode = mode;
+                        }
+                    }
                     "psx_shader" => {
-                        self.psx_shader = v.eq_ignore_ascii_case("true");
+                        // Backward compatibility with legacy boolean settings.cfg entries
+                        if v.eq_ignore_ascii_case("true") {
+                            self.shader_mode = ShaderMode::Psx;
+                        } else if v.eq_ignore_ascii_case("false") {
+                            self.shader_mode = ShaderMode::Off;
+                        }
                     }
                     "music_volume" => {
                         // Parse percentage safely and clamp into 0..=100; ignore invalid values
@@ -339,14 +350,14 @@ impl GameSettings {
     //------------[Format configuration to string]-------------------
     pub fn to_config_string(&self) -> String {
         format!(
-            "window_mode={:?}\nvsync={}\nmatch_timestep={}\nfps_lock={:?}\ntimestep_mode={:?}\nauto_bhop={}\npsx_shader={}\nmusic_volume={}\nsfx_volume={}\ngraphics_backend={:?}\n",
+            "window_mode={:?}\nvsync={}\nmatch_timestep={}\nfps_lock={:?}\ntimestep_mode={:?}\nauto_bhop={}\nshader_mode={}\nmusic_volume={}\nsfx_volume={}\ngraphics_backend={:?}\n",
             self.window_mode,
             self.vsync,
             self.match_timestep,
             self.fps_lock,
             self.timestep_mode,
             self.auto_bhop,
-            self.psx_shader,
+            self.shader_mode.config_value(),
             self.music_volume,
             self.sfx_volume,
             self.graphics_backend
