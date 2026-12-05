@@ -11,7 +11,8 @@ pub mod time;
 pub use audio::{AudioSystem, MusicTrack, SfxEvent};
 pub use input::{InputState, Key};
 pub use renderer::{
-    GraphicsBackendOption, ShaderMode, UI_VIEWPORT_SIZE, WORLD_VIEWPORT_SIZE, WgpuRenderer,
+    GraphicsBackendOption, PointLight, ShaderMode, UI_VIEWPORT_SIZE, WORLD_VIEWPORT_SIZE,
+    WgpuRenderer,
 };
 pub use texture::Texture;
 pub use time::{FrameLimiter, TimeAccumulator};

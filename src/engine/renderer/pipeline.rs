@@ -170,15 +170,16 @@ pub(super) fn create_world_pipeline(
     })
 }
 
-//------------[Create offscreen color texture view for PSX post-processing]-------------------
+//------------[Create offscreen color texture view for lighting and post-processing]-------------------
 pub(super) fn create_offscreen_view(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
     width: u32,
     height: u32,
+    label: &str,
 ) -> wgpu::TextureView {
     let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("offscreen_scene_texture"),
+        label: Some(label),
         size: wgpu::Extent3d {
             width: width.max(1),
             height: height.max(1),
@@ -225,7 +226,7 @@ pub(super) fn build_psx_uniforms(
     }
 }
 
-//------------[Create bind group layout for PSX post-processing shader]-------------------
+//------------[Create bind group layout for post-processing and 2D lighting pass]-------------------
 pub(super) fn create_psx_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("psx_bind_group_layout"),
@@ -256,20 +257,32 @@ pub(super) fn create_psx_bind_group_layout(device: &wgpu::Device) -> wgpu::BindG
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
         ],
     })
 }
 
-//------------[Bind PSX uniforms and offscreen texture into one bind group]-------------------
+//------------[Bind post-processing uniforms, scene texture, and light uniform buffer]-------------------
 pub(super) fn create_psx_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
+    label: &str,
     uniform_buffer: &wgpu::Buffer,
-    offscreen_view: &wgpu::TextureView,
+    source_view: &wgpu::TextureView,
     offscreen_sampler: &wgpu::Sampler,
+    light_uniform_buffer: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("psx_bind_group"),
+        label: Some(label),
         layout,
         entries: &[
             wgpu::BindGroupEntry {
@@ -278,11 +291,15 @@ pub(super) fn create_psx_bind_group(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(offscreen_view),
+                resource: wgpu::BindingResource::TextureView(source_view),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: wgpu::BindingResource::Sampler(offscreen_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: light_uniform_buffer.as_entire_binding(),
             },
         ],
     })

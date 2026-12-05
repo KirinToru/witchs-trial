@@ -7,6 +7,124 @@ use glam::Vec2;
 pub const WORLD_VIEWPORT_SIZE: Vec2 = Vec2::new(512.0, 288.0);
 // UI and diagnostic HUD virtual resolution (16:9 aspect so menus and HUD never clip)
 pub const UI_VIEWPORT_SIZE: Vec2 = Vec2::new(640.0, 360.0);
+// Maximum number of point lights evaluated per frame in the post-processing shader
+pub const MAX_LIGHTS: usize = 32;
+// Cool dark ambient base (~24% brightness) keeping unlit rooms dark yet readable
+pub const WORLD_AMBIENT_RGB: [f32; 3] = [0.22, 0.23, 0.28];
+
+// Lightweight 2D point light in world pixel coordinates
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PointLight {
+    pub pos: Vec2,
+    pub radius: f32,
+    pub intensity: f32,
+    pub color: [f32; 3],
+}
+
+// GPU uniform buffer layout for 2D point lighting (16-byte aligned for WGSL)
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct LightUniforms {
+    pub ambient_and_enabled: [f32; 4],
+    pub camera_and_viewport: [f32; 4],
+    pub light_count: [u32; 4],
+    pub lights_pos_radius: [[f32; 4]; MAX_LIGHTS],
+    pub lights_color: [[f32; 4]; MAX_LIGHTS],
+}
+
+impl LightUniforms {
+    //------------[Create disabled lighting uniform payload]-------------------
+    pub fn disabled() -> Self {
+        Self {
+            ambient_and_enabled: [WORLD_AMBIENT_RGB[0], WORLD_AMBIENT_RGB[1], WORLD_AMBIENT_RGB[2], 0.0],
+            camera_and_viewport: [0.0; 4],
+            light_count: [0; 4],
+            lights_pos_radius: [[0.0; 4]; MAX_LIGHTS],
+            lights_color: [[0.0; 4]; MAX_LIGHTS],
+        }
+    }
+
+    //------------[Pack culled visible lights into GPU uniform payload]-------------------
+    pub fn from_visible(camera_pos: Vec2, viewport_size: Vec2, visible: &[PointLight]) -> Self {
+        let mut uniforms = Self::disabled();
+        uniforms.ambient_and_enabled[3] = 1.0;
+        uniforms.camera_and_viewport = [
+            camera_pos.x,
+            camera_pos.y,
+            viewport_size.x.max(1.0),
+            viewport_size.y.max(1.0),
+        ];
+
+        let count = visible.len().min(MAX_LIGHTS);
+        uniforms.light_count[0] = count as u32;
+        for (i, light) in visible.iter().take(count).enumerate() {
+            uniforms.lights_pos_radius[i] = [
+                light.pos.x,
+                light.pos.y,
+                light.radius.max(1.0),
+                light.intensity.max(0.0),
+            ];
+            uniforms.lights_color[i] = [light.color[0], light.color[1], light.color[2], 0.0];
+        }
+        uniforms
+    }
+}
+
+//------------[Check whether a light circle intersects the visible camera rectangle]-------------------
+fn is_light_visible(camera_pos: Vec2, viewport_size: Vec2, light: &PointLight) -> bool {
+    if !light.radius.is_finite()
+        || light.radius <= 0.0
+        || !light.intensity.is_finite()
+        || light.intensity <= 0.0
+    {
+        return false;
+    }
+    let min_x = camera_pos.x - light.radius;
+    let max_x = camera_pos.x + viewport_size.x + light.radius;
+    let min_y = camera_pos.y - light.radius;
+    let max_y = camera_pos.y + viewport_size.y + light.radius;
+    light.pos.x >= min_x && light.pos.x <= max_x && light.pos.y >= min_y && light.pos.y <= max_y
+}
+
+//------------[Filter visible lights and cap list while keeping first priority light]-------------------
+pub(crate) fn select_visible_lights(
+    camera_pos: Vec2,
+    viewport_size: Vec2,
+    lights: &[PointLight],
+    max_lights: usize,
+) -> Vec<PointLight> {
+    if max_lights == 0 || lights.is_empty() {
+        return Vec::new();
+    }
+
+    let mut result = Vec::with_capacity(lights.len().min(max_lights));
+
+    // Keep first light (player aura) at slot 0 whenever visible so dense maps never evict it
+    if is_light_visible(camera_pos, viewport_size, &lights[0]) {
+        result.push(lights[0]);
+    }
+
+    let mut rest: Vec<PointLight> = lights[1..]
+        .iter()
+        .copied()
+        .filter(|light| is_light_visible(camera_pos, viewport_size, light))
+        .collect();
+
+    let remaining_slots = max_lights.saturating_sub(result.len());
+    if rest.len() > remaining_slots {
+        // When too many lights overlap the screen, prefer those closest to camera center
+        let cam_center = camera_pos + viewport_size * 0.5;
+        rest.sort_by(|a, b| {
+            let da = a.pos.distance_squared(cam_center);
+            let db = b.pos.distance_squared(cam_center);
+            da.total_cmp(&db)
+        });
+        rest.truncate(remaining_slots);
+    }
+
+    result.extend(rest);
+    result
+}
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -124,7 +242,38 @@ impl ShaderMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RenderPhase {
     World,
+    Overlay,
     Ui,
+}
+
+// Per-frame GPU composition strategy for world lighting, retro shader, and overlays
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameCompositePlan {
+    Direct,
+    SinglePostPass,
+    LightingThenDirectOverlay,
+    SplitLightingAndShader,
+}
+
+//------------[Choose minimal GPU pass plan for active shader, lighting, and overlays]-------------------
+pub(crate) fn choose_composite_plan(
+    shader_mode: ShaderMode,
+    lighting_enabled: bool,
+    has_overlays: bool,
+) -> FrameCompositePlan {
+    let has_shader = shader_mode != ShaderMode::Off;
+    match (lighting_enabled, has_shader, has_overlays) {
+        // No lighting and no retro shader: draw everything straight to swapchain
+        (false, false, _) => FrameCompositePlan::Direct,
+        // Retro shader without world lighting (e.g. menus): single offscreen shader pass
+        (false, true, _) => FrameCompositePlan::SinglePostPass,
+        // Lighting active with shader OFF: light world into swapchain, then draw bright overlays
+        (true, false, _) => FrameCompositePlan::LightingThenDirectOverlay,
+        // Normal gameplay with lighting and shader but no overlays: single combined pass
+        (true, true, false) => FrameCompositePlan::SinglePostPass,
+        // Lighting + shader + overlays: split lighting and shader around full-bright overlays
+        (true, true, true) => FrameCompositePlan::SplitLightingAndShader,
+    }
 }
 
 // One contiguous slice of vertices sharing a single texture and camera space

@@ -7,3 +7,4 @@ mod test_merge_horizontal_colliders_gaps_and_rows;
 mod test_ice_collider_merging;
 mod test_parse_tmx_note_objects;
 mod test_note_text_wrapping;
+mod test_parse_tmx_light_objects;
