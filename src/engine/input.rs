@@ -1,3 +1,5 @@
+//! Keyboard input state manager mapping winit key events into frame-buffered bitmasks.
+
 use winit::keyboard::{KeyCode, PhysicalKey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -19,9 +21,6 @@ pub enum Key {
 pub struct InputState {
     pressed_mask: u16,
     just_pressed_mask: u16,
-    pub mouse_pos: glam::Vec2,
-    pub mouse_pressed: bool,
-    pub mouse_just_pressed: bool,
 }
 
 impl InputState {
@@ -30,41 +29,21 @@ impl InputState {
         Self {
             pressed_mask: 0,
             just_pressed_mask: 0,
-            mouse_pos: glam::Vec2::ZERO,
-            mouse_pressed: false,
-            mouse_just_pressed: false,
         }
     }
 
     //------------[Clear single-frame edge triggers]-------------------
     pub fn clear_frame_edges(&mut self) {
         self.just_pressed_mask = 0;
-        self.mouse_just_pressed = false;
     }
 
-    //------------[Update cursor position]-------------------
-    pub fn on_cursor_moved(&mut self, pos: glam::Vec2) {
-        self.mouse_pos = pos;
+    //------------[Clear all held and edge keys when window loses focus]-------------------
+    pub fn clear_all(&mut self) {
+        self.pressed_mask = 0;
+        self.just_pressed_mask = 0;
     }
 
-    //------------[Handle mouse button input]-------------------
-    pub fn on_mouse_input(&mut self, button: winit::event::MouseButton, state: winit::event::ElementState) {
-        if button == winit::event::MouseButton::Left {
-            match state {
-                winit::event::ElementState::Pressed => {
-                    if !self.mouse_pressed {
-                        self.mouse_just_pressed = true;
-                        self.mouse_pressed = true;
-                    }
-                }
-                winit::event::ElementState::Released => {
-                    self.mouse_pressed = false;
-                }
-            }
-        }
-    }
-
-    //------------[Process physical key input]-------------------
+    //------------[Process physical key press or release event]-------------------
     pub fn on_key_event(&mut self, key_code: PhysicalKey, state: winit::event::ElementState) {
         let mapped_keys: &[Key] = match key_code {
             PhysicalKey::Code(KeyCode::KeyA) | PhysicalKey::Code(KeyCode::ArrowLeft) => &[Key::Left],
@@ -98,12 +77,12 @@ impl InputState {
         }
     }
 
-    //------------[Check if key is held]-------------------
+    //------------[Check if key is currently held down]-------------------
     pub fn is_pressed(&self, key: Key) -> bool {
         (self.pressed_mask & (1u16 << (key as u16))) != 0
     }
 
-    //------------[Check if key was just pressed]-------------------
+    //------------[Check if key was freshly pressed this frame]-------------------
     pub fn is_just_pressed(&self, key: Key) -> bool {
         (self.just_pressed_mask & (1u16 << (key as u16))) != 0
     }

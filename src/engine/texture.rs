@@ -3,15 +3,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 static NEXT_TEXTURE_ID: AtomicUsize = AtomicUsize::new(1);
 
-#[allow(dead_code)]
 pub struct Texture {
     pub id: usize,
-    pub texture: wgpu::Texture,
-    pub view: wgpu::TextureView,
-    pub sampler: wgpu::Sampler,
     pub bind_group: wgpu::BindGroup,
-    pub width: u32,
-    pub height: u32,
 }
 
 impl Texture {
@@ -111,15 +105,7 @@ impl Texture {
             ],
         });
 
-        Self {
-            id,
-            texture,
-            view,
-            sampler,
-            bind_group,
-            width,
-            height,
-        }
+        Self { id, bind_group }
     }
 
     //------------[Create 1x1 white fallback texture]-------------------

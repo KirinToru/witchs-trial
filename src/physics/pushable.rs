@@ -82,6 +82,8 @@ impl PushableBox {
     }
 
     //------------[Update single box physics step]-------------------
+    // Public signature preserved unchanged for existing physics unit tests
+    #[allow(clippy::too_many_arguments)]
     pub fn update_step(
         &mut self,
         dt: f32,
@@ -248,6 +250,8 @@ impl PushableBox {
     }
 
     //------------[Update all active pushable crates in directional front-to-back order]-------------------
+    // Public signature preserved unchanged for existing physics unit tests
+    #[allow(clippy::too_many_arguments)]
     pub fn update_all(
         crates: &mut [PushableBox],
         dt: f32,

@@ -362,28 +362,35 @@ impl GameSettings {
         }
         #[cfg(not(test))]
         {
-            if let Ok(exe_path) = std::env::current_exe() {
-                if let Some(dir) = exe_path.parent() {
-                    return dir.join("settings.cfg");
-                }
+            if let Ok(exe_path) = std::env::current_exe()
+                && let Some(dir) = exe_path.parent()
+            {
+                return dir.join("settings.cfg");
             }
             std::path::PathBuf::from("settings.cfg")
         }
     }
 
-    //------------[Load settings or use defaults]-------------------
+    //------------[Load settings from disk or fall back to defaults]-------------------
     pub fn load_or_default() -> Self {
         let mut settings = Self::default();
         let path = Self::settings_file_path();
-        if let Ok(content) = std::fs::read_to_string(path) {
-            settings.parse_from_str(&content);
+        match std::fs::read_to_string(&path) {
+            Ok(content) => settings.parse_from_str(&content),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => {
+                log::warn!("Failed to read settings file {}: {}", path.display(), err);
+            }
         }
         settings
     }
 
-    //------------[Save settings to file]-------------------
+    //------------[Save settings to disk with warning on failure]-------------------
     pub fn save(&self) {
-        let _ = std::fs::write(Self::settings_file_path(), self.to_config_string());
+        let path = Self::settings_file_path();
+        if let Err(err) = std::fs::write(&path, self.to_config_string()) {
+            log::warn!("Failed to write settings file {}: {}", path.display(), err);
+        }
     }
 }
 

@@ -3,11 +3,12 @@
 pub mod render;
 pub mod types;
 
-#[allow(unused_imports)]
 pub use types::{
-    FpsLockOption, GameSettings, LevelStats, MenuScreen, SettingItem, TimestepMode,
-    WindowDisplayMode,
+    GameSettings, LevelStats, MenuScreen, SettingItem, TimestepMode, WindowDisplayMode,
 };
+// Re-exported for unit test suite (menu::tests::test_fps_lock_cycling)
+#[cfg(test)]
+pub use types::FpsLockOption;
 
 use glam::Vec2;
 use crate::engine::{GraphicsBackendOption, InputState, Key, SfxEvent};
@@ -33,6 +34,30 @@ pub struct MenuSystem {
     pub pending_sfx: Vec<SfxEvent>,
 }
 
+//------------[Step wrapped vertical cursor index and emit menu move sound]-------------------
+fn step_cursor(
+    selected: &mut usize,
+    total_items: usize,
+    input: &InputState,
+    pending_sfx: &mut Vec<SfxEvent>,
+) {
+    if total_items == 0 {
+        return;
+    }
+    if input.is_just_pressed(Key::Up) {
+        *selected = if *selected == 0 {
+            total_items - 1
+        } else {
+            *selected - 1
+        };
+        pending_sfx.push(SfxEvent::MenuMove);
+    }
+    if input.is_just_pressed(Key::Down) {
+        *selected = (*selected + 1) % total_items;
+        pending_sfx.push(SfxEvent::MenuMove);
+    }
+}
+
 impl MenuSystem {
     //------------[Scan available map files from disk and embedded bundle]-------------------
     pub fn refresh_maps(&mut self) {
@@ -43,7 +68,7 @@ impl MenuSystem {
         }
     }
 
-    //------------[Create menu system]-------------------
+    //------------[Create menu system with persisted settings]-------------------
     pub fn new() -> Self {
         let loaded_settings = GameSettings::load_or_default();
         let initial_backend = loaded_settings.graphics_backend;
@@ -71,11 +96,9 @@ impl MenuSystem {
         menu
     }
 
-    //------------[Filter visible settings]-------------------
+    //------------[Build ordered list of currently visible settings rows]-------------------
     pub fn visible_settings(&self) -> Vec<SettingItem> {
-        let mut items = Vec::new();
-        items.push(SettingItem::WindowMode);
-        items.push(SettingItem::VSync);
+        let mut items = vec![SettingItem::WindowMode, SettingItem::VSync];
 
         if !self.settings.vsync {
             items.push(SettingItem::MatchTimestep);
@@ -84,24 +107,30 @@ impl MenuSystem {
             }
         }
 
-        items.push(SettingItem::TimestepMode);
-        items.push(SettingItem::AutoBhop);
-        items.push(SettingItem::PsxShader);
-        items.push(SettingItem::MusicVolume);
-        items.push(SettingItem::SfxVolume);
-        items.push(SettingItem::GraphicsBackend);
-        items.push(SettingItem::Back);
+        items.extend_from_slice(&[
+            SettingItem::TimestepMode,
+            SettingItem::AutoBhop,
+            SettingItem::PsxShader,
+            SettingItem::MusicVolume,
+            SettingItem::SfxVolume,
+            SettingItem::GraphicsBackend,
+            SettingItem::Back,
+        ]);
         items
     }
 
-    //------------[Cycle next setting value]-------------------
+    //------------[Cycle setting forward or return from settings screen]-------------------
     fn activate_setting_next(&mut self, item: SettingItem, wrap_volume: bool) {
         match item {
             SettingItem::WindowMode => self.settings.window_mode = self.settings.window_mode.next(),
             SettingItem::VSync => self.settings.vsync = !self.settings.vsync,
-            SettingItem::MatchTimestep => self.settings.match_timestep = !self.settings.match_timestep,
+            SettingItem::MatchTimestep => {
+                self.settings.match_timestep = !self.settings.match_timestep;
+            }
             SettingItem::FpsLock => self.settings.fps_lock = self.settings.fps_lock.next(),
-            SettingItem::TimestepMode => self.settings.timestep_mode = self.settings.timestep_mode.next(),
+            SettingItem::TimestepMode => {
+                self.settings.timestep_mode = self.settings.timestep_mode.next();
+            }
             SettingItem::AutoBhop => self.settings.auto_bhop = !self.settings.auto_bhop,
             SettingItem::PsxShader => self.settings.psx_shader = !self.settings.psx_shader,
             SettingItem::MusicVolume => {
@@ -113,14 +142,15 @@ impl MenuSystem {
                 }
             }
             SettingItem::SfxVolume => {
-                // Clamp at 100% with Right arrow, wrap to 0% with Enter/Space
                 if wrap_volume && self.settings.sfx_volume >= 100 {
                     self.settings.sfx_volume = 0;
                 } else {
                     self.settings.sfx_volume = (self.settings.sfx_volume + 10).min(100);
                 }
             }
-            SettingItem::GraphicsBackend => self.settings.graphics_backend = self.settings.graphics_backend.next(),
+            SettingItem::GraphicsBackend => {
+                self.settings.graphics_backend = self.settings.graphics_backend.next();
+            }
             SettingItem::Back => {
                 self.screen = self.settings_return_screen;
                 return;
@@ -130,25 +160,29 @@ impl MenuSystem {
         self.settings.save();
     }
 
-    //------------[Cycle previous setting value]-------------------
+    //------------[Cycle setting backward or return from settings screen]-------------------
     fn activate_setting_prev(&mut self, item: SettingItem) {
         match item {
             SettingItem::WindowMode => self.settings.window_mode = self.settings.window_mode.prev(),
             SettingItem::VSync => self.settings.vsync = !self.settings.vsync,
-            SettingItem::MatchTimestep => self.settings.match_timestep = !self.settings.match_timestep,
+            SettingItem::MatchTimestep => {
+                self.settings.match_timestep = !self.settings.match_timestep;
+            }
             SettingItem::FpsLock => self.settings.fps_lock = self.settings.fps_lock.prev(),
-            SettingItem::TimestepMode => self.settings.timestep_mode = self.settings.timestep_mode.prev(),
+            SettingItem::TimestepMode => {
+                self.settings.timestep_mode = self.settings.timestep_mode.prev();
+            }
             SettingItem::AutoBhop => self.settings.auto_bhop = !self.settings.auto_bhop,
             SettingItem::PsxShader => self.settings.psx_shader = !self.settings.psx_shader,
             SettingItem::MusicVolume => {
-                // Decrease by 10% stopping at 0%
                 self.settings.music_volume = self.settings.music_volume.saturating_sub(10);
             }
             SettingItem::SfxVolume => {
-                // Decrease by 10% stopping at 0%
                 self.settings.sfx_volume = self.settings.sfx_volume.saturating_sub(10);
             }
-            SettingItem::GraphicsBackend => self.settings.graphics_backend = self.settings.graphics_backend.prev(),
+            SettingItem::GraphicsBackend => {
+                self.settings.graphics_backend = self.settings.graphics_backend.prev();
+            }
             SettingItem::Back => {
                 self.screen = self.settings_return_screen;
                 return;
@@ -158,7 +192,144 @@ impl MenuSystem {
         self.settings.save();
     }
 
-    //------------[Process menu input]-------------------
+    //------------[Handle main menu keyboard navigation]-------------------
+    fn update_main_screen(&mut self, input: &InputState) {
+        step_cursor(&mut self.main_selected, 3, input, &mut self.pending_sfx);
+        if input.is_just_pressed(Key::Confirm) {
+            self.pending_sfx.push(SfxEvent::MenuConfirm);
+            match self.main_selected {
+                0 => {
+                    self.refresh_maps();
+                    self.screen = MenuScreen::MapSelect;
+                    self.map_selected = 0;
+                }
+                1 => {
+                    self.settings_return_screen = MenuScreen::Main;
+                    self.screen = MenuScreen::Settings;
+                    self.settings_selected = 0;
+                }
+                2 => self.request_exit = true,
+                _ => {}
+            }
+        }
+    }
+
+    //------------[Handle map selection screen navigation]-------------------
+    fn update_map_select_screen(&mut self, input: &InputState) {
+        let total_items = self.available_maps.len() + 1;
+        step_cursor(&mut self.map_selected, total_items, input, &mut self.pending_sfx);
+
+        if input.is_just_pressed(Key::Confirm) {
+            self.pending_sfx.push(SfxEvent::MenuConfirm);
+            if let Some(chosen_file) = self.available_maps.get(self.map_selected) {
+                self.selected_map_path = Some(format!("assets/maps/{}", chosen_file));
+                self.request_start_game = true;
+            } else {
+                self.screen = MenuScreen::Main;
+            }
+        }
+        if input.is_just_pressed(Key::Escape) {
+            self.pending_sfx.push(SfxEvent::MenuMove);
+            self.screen = MenuScreen::Main;
+        }
+    }
+
+    //------------[Handle settings screen navigation and adjustments]-------------------
+    fn update_settings_screen(&mut self, input: &InputState) {
+        let visible = self.visible_settings();
+        let total_settings = visible.len();
+        if self.settings_selected >= total_settings {
+            self.settings_selected = total_settings.saturating_sub(1);
+        }
+
+        step_cursor(
+            &mut self.settings_selected,
+            total_settings,
+            input,
+            &mut self.pending_sfx,
+        );
+
+        let selected_item = visible.get(self.settings_selected).copied();
+        if input.is_just_pressed(Key::Left)
+            && let Some(item) = selected_item
+        {
+            self.activate_setting_prev(item);
+            self.pending_sfx.push(if item == SettingItem::Back {
+                SfxEvent::MenuConfirm
+            } else {
+                SfxEvent::MenuMove
+            });
+        }
+        if input.is_just_pressed(Key::Right)
+            && let Some(item) = selected_item
+        {
+            self.activate_setting_next(item, false);
+            self.pending_sfx.push(if item == SettingItem::Back {
+                SfxEvent::MenuConfirm
+            } else {
+                SfxEvent::MenuMove
+            });
+        }
+        if input.is_just_pressed(Key::Confirm)
+            && let Some(item) = selected_item
+        {
+            self.activate_setting_next(item, true);
+            self.pending_sfx.push(SfxEvent::MenuConfirm);
+        }
+        if input.is_just_pressed(Key::Escape) {
+            self.pending_sfx.push(SfxEvent::MenuMove);
+            self.screen = self.settings_return_screen;
+        }
+    }
+
+    //------------[Handle pause menu navigation]-------------------
+    fn update_pause_screen(&mut self, input: &InputState) {
+        step_cursor(&mut self.pause_selected, 3, input, &mut self.pending_sfx);
+        if input.is_just_pressed(Key::Confirm) {
+            self.pending_sfx.push(SfxEvent::MenuConfirm);
+            match self.pause_selected {
+                0 => self.request_resume_game = true,
+                1 => {
+                    self.settings_return_screen = MenuScreen::Pause;
+                    self.screen = MenuScreen::Settings;
+                    self.settings_selected = 0;
+                }
+                2 => {
+                    self.screen = MenuScreen::Main;
+                    self.main_selected = 0;
+                }
+                _ => {}
+            }
+        }
+        if input.is_just_pressed(Key::Escape) {
+            self.pending_sfx.push(SfxEvent::MenuMove);
+            self.request_resume_game = true;
+        }
+    }
+
+    //------------[Handle level complete screen navigation]-------------------
+    fn update_level_complete_screen(&mut self, input: &InputState) {
+        step_cursor(&mut self.complete_selected, 3, input, &mut self.pending_sfx);
+        if input.is_just_pressed(Key::Confirm) {
+            self.pending_sfx.push(SfxEvent::MenuConfirm);
+            match self.complete_selected {
+                0 => self.request_restart_level = true,
+                1 => {
+                    self.refresh_maps();
+                    self.screen = MenuScreen::MapSelect;
+                    self.map_selected = 0;
+                }
+                2 => self.screen = MenuScreen::Main,
+                _ => {}
+            }
+        }
+        if input.is_just_pressed(Key::Escape) {
+            self.pending_sfx.push(SfxEvent::MenuMove);
+            self.screen = MenuScreen::Main;
+        }
+    }
+
+    //------------[Process menu input for the active screen]-------------------
     pub fn update(&mut self, input: &InputState, _window_size: Vec2, _viewport_size: Vec2) {
         self.request_start_game = false;
         self.request_restart_level = false;
@@ -167,202 +338,11 @@ impl MenuSystem {
         self.settings_changed = false;
 
         match self.screen {
-            MenuScreen::Main => {
-                // Main menu: 0: Start, 1: Settings, 2: Exit
-                if input.is_just_pressed(Key::Up) {
-                    if self.main_selected == 0 {
-                        self.main_selected = 2;
-                    } else {
-                        self.main_selected -= 1;
-                    }
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-                if input.is_just_pressed(Key::Down) {
-                    self.main_selected = (self.main_selected + 1) % 3;
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-
-                if input.is_just_pressed(Key::Confirm) {
-                    self.pending_sfx.push(SfxEvent::MenuConfirm);
-                    match self.main_selected {
-                        0 => {
-                            self.refresh_maps();
-                            self.screen = MenuScreen::MapSelect;
-                            self.map_selected = 0;
-                        }
-                        1 => {
-                            self.settings_return_screen = MenuScreen::Main;
-                            self.screen = MenuScreen::Settings;
-                            self.settings_selected = 0;
-                        }
-                        2 => self.request_exit = true,
-                        _ => {}
-                    }
-                }
-            }
-            MenuScreen::MapSelect => {
-                // Map select list navigation
-                let total_items = self.available_maps.len() + 1;
-
-                if input.is_just_pressed(Key::Up) {
-                    if self.map_selected == 0 {
-                        self.map_selected = total_items.saturating_sub(1);
-                    } else {
-                        self.map_selected -= 1;
-                    }
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-                if input.is_just_pressed(Key::Down) {
-                    if total_items > 0 {
-                        self.map_selected = (self.map_selected + 1) % total_items;
-                    }
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-
-                if input.is_just_pressed(Key::Confirm) {
-                    self.pending_sfx.push(SfxEvent::MenuConfirm);
-                    if self.map_selected < self.available_maps.len() {
-                        let chosen_file = &self.available_maps[self.map_selected];
-                        self.selected_map_path = Some(format!("assets/maps/{}", chosen_file));
-                        self.request_start_game = true;
-                    } else {
-                        self.screen = MenuScreen::Main;
-                    }
-                }
-
-                if input.is_just_pressed(Key::Escape) {
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                    self.screen = MenuScreen::Main;
-                }
-            }
-            MenuScreen::Settings => {
-                // Settings navigation & adjust
-                let visible = self.visible_settings();
-                let total_settings = visible.len();
-                if self.settings_selected >= total_settings {
-                    self.settings_selected = total_settings.saturating_sub(1);
-                }
-
-                if input.is_just_pressed(Key::Up) {
-                    if self.settings_selected == 0 {
-                        self.settings_selected = total_settings - 1;
-                    } else {
-                        self.settings_selected -= 1;
-                    }
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-                if input.is_just_pressed(Key::Down) {
-                    self.settings_selected = (self.settings_selected + 1) % total_settings;
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-
-                if input.is_just_pressed(Key::Left) {
-                    if let Some(&item) = visible.get(self.settings_selected) {
-                        self.activate_setting_prev(item);
-                        self.pending_sfx.push(if item == SettingItem::Back {
-                            SfxEvent::MenuConfirm
-                        } else {
-                            SfxEvent::MenuMove
-                        });
-                    }
-                }
-
-                if input.is_just_pressed(Key::Right) {
-                    if let Some(&item) = visible.get(self.settings_selected) {
-                        self.activate_setting_next(item, false);
-                        self.pending_sfx.push(if item == SettingItem::Back {
-                            SfxEvent::MenuConfirm
-                        } else {
-                            SfxEvent::MenuMove
-                        });
-                    }
-                }
-
-                if input.is_just_pressed(Key::Confirm) {
-                    if let Some(&item) = visible.get(self.settings_selected) {
-                        self.activate_setting_next(item, true);
-                        self.pending_sfx.push(SfxEvent::MenuConfirm);
-                    }
-                }
-
-                if input.is_just_pressed(Key::Escape) {
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                    self.screen = self.settings_return_screen;
-                }
-            }
-            MenuScreen::Pause => {
-                // Pause menu: 0: Continue, 1: Settings, 2: Main Menu
-                if input.is_just_pressed(Key::Up) {
-                    if self.pause_selected == 0 {
-                        self.pause_selected = 2;
-                    } else {
-                        self.pause_selected -= 1;
-                    }
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-                if input.is_just_pressed(Key::Down) {
-                    self.pause_selected = (self.pause_selected + 1) % 3;
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-
-                if input.is_just_pressed(Key::Confirm) {
-                    self.pending_sfx.push(SfxEvent::MenuConfirm);
-                    match self.pause_selected {
-                        0 => {
-                            self.request_resume_game = true;
-                        }
-                        1 => {
-                            self.settings_return_screen = MenuScreen::Pause;
-                            self.screen = MenuScreen::Settings;
-                            self.settings_selected = 0;
-                        }
-                        2 => {
-                            self.screen = MenuScreen::Main;
-                            self.main_selected = 0;
-                        }
-                        _ => {}
-                    }
-                }
-
-                if input.is_just_pressed(Key::Escape) {
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                    self.request_resume_game = true;
-                }
-            }
-            MenuScreen::LevelComplete => {
-                // Level complete: 0: Restart, 1: Map Select, 2: Main Menu
-                if input.is_just_pressed(Key::Up) {
-                    if self.complete_selected == 0 {
-                        self.complete_selected = 2;
-                    } else {
-                        self.complete_selected -= 1;
-                    }
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-                if input.is_just_pressed(Key::Down) {
-                    self.complete_selected = (self.complete_selected + 1) % 3;
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                }
-
-                if input.is_just_pressed(Key::Confirm) {
-                    self.pending_sfx.push(SfxEvent::MenuConfirm);
-                    match self.complete_selected {
-                        0 => self.request_restart_level = true,
-                        1 => {
-                            self.refresh_maps();
-                            self.screen = MenuScreen::MapSelect;
-                            self.map_selected = 0;
-                        }
-                        2 => self.screen = MenuScreen::Main,
-                        _ => {}
-                    }
-                }
-
-                if input.is_just_pressed(Key::Escape) {
-                    self.pending_sfx.push(SfxEvent::MenuMove);
-                    self.screen = MenuScreen::Main;
-                }
-            }
+            MenuScreen::Main => self.update_main_screen(input),
+            MenuScreen::MapSelect => self.update_map_select_screen(input),
+            MenuScreen::Settings => self.update_settings_screen(input),
+            MenuScreen::Pause => self.update_pause_screen(input),
+            MenuScreen::LevelComplete => self.update_level_complete_screen(input),
         }
     }
 }

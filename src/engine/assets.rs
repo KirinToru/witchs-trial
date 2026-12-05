@@ -19,18 +19,18 @@ fn normalize_embedded_path(path: &str) -> String {
 
 //------------[Collect TMX filenames from an optional disk directory]-------------------
 fn collect_disk_maps(dir: &Path, out: &mut BTreeSet<String>) {
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file() {
-                if let Some(ext) = path.extension() {
-                    if ext.to_string_lossy().eq_ignore_ascii_case("tmx") {
-                        if let Some(filename) = path.file_name() {
-                            out.insert(filename.to_string_lossy().to_string());
-                        }
-                    }
-                }
-            }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_file()
+            && path
+                .extension()
+                .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("tmx"))
+            && let Some(filename) = path.file_name()
+        {
+            out.insert(filename.to_string_lossy().to_string());
         }
     }
 }
@@ -45,14 +45,14 @@ pub fn load_bytes(path: &str) -> Result<Vec<u8>, String> {
     }
 
     // 2. Check disk relative to executable directory for external overrides
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            let exe_candidate = exe_dir.join(path);
-            if exe_candidate.is_file() {
-                return std::fs::read(&exe_candidate).map_err(|e| {
-                    format!("Failed to read asset {}: {}", exe_candidate.display(), e)
-                });
-            }
+    if let Ok(exe_path) = std::env::current_exe()
+        && let Some(exe_dir) = exe_path.parent()
+    {
+        let exe_candidate = exe_dir.join(path);
+        if exe_candidate.is_file() {
+            return std::fs::read(&exe_candidate).map_err(|e| {
+                format!("Failed to read asset {}: {}", exe_candidate.display(), e)
+            });
         }
     }
 
@@ -80,21 +80,22 @@ pub fn list_maps() -> Vec<String> {
 
     // 1. Disk maps relative to working directory and executable directory
     collect_disk_maps(Path::new("assets/maps"), &mut maps);
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            collect_disk_maps(&exe_dir.join("assets/maps"), &mut maps);
-        }
+    if let Ok(exe_path) = std::env::current_exe()
+        && let Some(exe_dir) = exe_path.parent()
+    {
+        collect_disk_maps(&exe_dir.join("assets/maps"), &mut maps);
     }
 
     // 2. Embedded TMX maps compiled into the executable
     if let Some(dir) = EMBEDDED_ASSETS.get_dir("maps") {
         for file in dir.files() {
-            if let Some(ext) = file.path().extension() {
-                if ext.to_string_lossy().eq_ignore_ascii_case("tmx") {
-                    if let Some(filename) = file.path().file_name() {
-                        maps.insert(filename.to_string_lossy().to_string());
-                    }
-                }
+            if file
+                .path()
+                .extension()
+                .is_some_and(|ext| ext.to_string_lossy().eq_ignore_ascii_case("tmx"))
+                && let Some(filename) = file.path().file_name()
+            {
+                maps.insert(filename.to_string_lossy().to_string());
             }
         }
     }

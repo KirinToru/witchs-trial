@@ -1,19 +1,24 @@
-//! Map parsing, dynamic tileset resolution, UV calculation, and merged collision generation.
+//! Map loading, dynamic tileset resolution, collider merging, and culled map rendering.
 
-use glam::Vec2;
 use std::path::Path;
+use glam::Vec2;
 use crate::engine::{Texture, WgpuRenderer};
 use crate::physics::AABB;
 
+pub mod notes;
 pub mod parser;
-pub use parser::*;
+
+pub use notes::{extract_note_objects, wrap_note_text};
+pub use parser::{
+    calc_tile_uv, decode_tile_gid, extract_all_layers, extract_attribute, extract_object_spawn,
+    extract_tileset_mappings, parse_raw_csv_gids, resolve_tile,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InteractiveKind {
     SpawnPoint,
     Checkpoint,
     LevelExit,
-    Light,
     Moon,
 }
 
@@ -58,6 +63,133 @@ pub struct NoteObject {
     pub visual: Option<TileVisual>,
 }
 
+// Temporary builder collecting decoded tile data across all CSV layers
+struct MapLayerBuilder {
+    visuals: Vec<TileVisual>,
+    solid_coords: Vec<(u32, u32)>,
+    one_way_coords: Vec<(u32, u32)>,
+    ice_coords: Vec<(u32, u32)>,
+    void_colliders: Vec<AABB>,
+    spike_colliders: Vec<AABB>,
+    crate_spawns: Vec<Vec2>,
+    interactives: Vec<InteractiveTile>,
+    initial_spawn_pos: Vec2,
+}
+
+impl MapLayerBuilder {
+    //------------[Create empty map layer accumulator]-------------------
+    fn new() -> Self {
+        Self {
+            visuals: Vec::new(),
+            solid_coords: Vec::new(),
+            one_way_coords: Vec::new(),
+            ice_coords: Vec::new(),
+            void_colliders: Vec::new(),
+            spike_colliders: Vec::new(),
+            crate_spawns: Vec::new(),
+            interactives: Vec::new(),
+            initial_spawn_pos: Vec2::new(100.0, 100.0),
+        }
+    }
+
+    //------------[Decode one CSV layer into visuals, colliders, and interactive markers]-------------------
+    fn process_layer(
+        &mut self,
+        layer_csv: &str,
+        width: u32,
+        tile_size: f32,
+        tileset_mappings: &[TilesetMapping],
+    ) {
+        let raw_gids = parse_raw_csv_gids(layer_csv);
+        let size = Vec2::splat(tile_size);
+
+        for (idx, &raw) in raw_gids.iter().enumerate() {
+            if raw == 0 {
+                continue;
+            }
+            let (gid, rot_deg, scale) = decode_tile_gid(raw);
+            let col = idx as u32 % width;
+            let row = idx as u32 / width;
+            let pos = Vec2::new(col as f32 * tile_size, row as f32 * tile_size);
+
+            let Some((mapping, local_id)) = resolve_tile(gid, tileset_mappings) else {
+                continue;
+            };
+            let (u0, u1, v0, v1) = calc_tile_uv(local_id, mapping.cols, mapping.rows);
+
+            // Skip static visual for collectible Moon and dynamic pushable box
+            if !(mapping.kind == TilesetKind::Main && matches!(local_id, 1 | 10)) {
+                self.visuals.push(TileVisual {
+                    pos,
+                    rot_deg,
+                    scale,
+                    uv_min: Vec2::new(u0, v0),
+                    uv_max: Vec2::new(u1, v1),
+                    tileset: mapping.kind,
+                });
+            }
+
+            if mapping.kind != TilesetKind::Main {
+                continue;
+            }
+
+            match local_id {
+                0 => {
+                    self.initial_spawn_pos = Vec2::new(pos.x, pos.y - 8.0);
+                    self.interactives.push(InteractiveTile {
+                        pos,
+                        size,
+                        kind: InteractiveKind::SpawnPoint,
+                        activated: true,
+                    });
+                }
+                1 => {
+                    self.interactives.push(InteractiveTile {
+                        pos,
+                        size,
+                        kind: InteractiveKind::Moon,
+                        activated: false,
+                    });
+                }
+                3 => {
+                    self.interactives.push(InteractiveTile {
+                        pos,
+                        size,
+                        kind: InteractiveKind::Checkpoint,
+                        activated: false,
+                    });
+                }
+                5 => {
+                    self.interactives.push(InteractiveTile {
+                        pos,
+                        size,
+                        kind: InteractiveKind::LevelExit,
+                        activated: false,
+                    });
+                }
+                8 => self.solid_coords.push((col, row)),
+                9 => self.one_way_coords.push((col, row)),
+                10 => self.crate_spawns.push(pos),
+                11 => {
+                    // Ice tile acts as solid collider (preventing seams) and registers as ice
+                    self.solid_coords.push((col, row));
+                    self.ice_coords.push((col, row));
+                }
+                12 => {
+                    self.void_colliders.push(AABB::from_pos_size(
+                        pos + Vec2::splat(2.0),
+                        size - Vec2::splat(4.0),
+                    ));
+                }
+                13 => self
+                    .spike_colliders
+                    .push(calculate_spike_aabb(pos, rot_deg, scale)),
+                _ => {}
+            }
+        }
+    }
+}
+
 pub struct TmxMap {
     pub width: u32,
     pub height: u32,
@@ -78,7 +210,7 @@ pub struct TmxMap {
 }
 
 impl TmxMap {
-    //------------[Load TMX map from file or embedded bundle]-------------------
+    //------------[Load TMX map from disk override or embedded bundle]-------------------
     pub fn load_from_file<P: AsRef<Path>>(
         path: P,
         renderer: &WgpuRenderer,
@@ -86,153 +218,48 @@ impl TmxMap {
         let path_str = path.as_ref().to_string_lossy();
         let content = crate::engine::assets::load_string(&path_str)?;
 
+        // Guard against zero or invalid dimensions to prevent division/modulo by zero
         let width = extract_attribute(&content, "width")
             .and_then(|s| s.parse::<u32>().ok())
+            .filter(|&w| w > 0)
             .unwrap_or(50);
         let height = extract_attribute(&content, "height")
             .and_then(|s| s.parse::<u32>().ok())
+            .filter(|&h| h > 0)
             .unwrap_or(50);
         let tile_size = extract_attribute(&content, "tilewidth")
             .and_then(|s| s.parse::<f32>().ok())
+            .filter(|&t| t > 0.0 && t.is_finite())
             .unwrap_or(32.0);
 
         let tileset_mappings = extract_tileset_mappings(&content);
         let layers = extract_all_layers(&content);
 
-        let mut visuals = Vec::new();
-        let mut solid_tile_coords = Vec::new();
-        let mut one_way_tile_coords = Vec::new();
-        let mut ice_tile_coords = Vec::new();
-        let mut void_colliders = Vec::new();
-        let mut spike_colliders = Vec::new();
-        let mut crate_spawns = Vec::new();
-        let mut interactives = Vec::new();
-        let mut initial_spawn_pos = Vec2::new(100.0, 100.0);
-
-        // Process CSV layers
+        let mut builder = MapLayerBuilder::new();
         for (_layer_name, layer_csv) in &layers {
-            let raw_gids = parse_raw_csv_gids(layer_csv);
-            for (idx, &raw) in raw_gids.iter().enumerate() {
-                if raw == 0 {
-                    continue;
-                }
-                let (gid, rot_deg, scale) = decode_tile_gid(raw);
-                let col = idx as u32 % width;
-                let row = idx as u32 / width;
-                let x = col as f32 * tile_size;
-                let y = row as f32 * tile_size;
-                let pos = Vec2::new(x, y);
-                let size = Vec2::new(tile_size, tile_size);
-
-                if let Some((mapping, local_id)) = resolve_tile(gid, &tileset_mappings) {
-                    let (u0, u1, v0, v1) = calc_tile_uv(local_id, mapping.cols, mapping.rows);
-
-                    // Skip static visual for collectible Moon and dynamic pushable box
-                    if !(mapping.kind == TilesetKind::Main && (local_id == 1 || local_id == 10)) {
-                        visuals.push(TileVisual {
-                            pos,
-                            rot_deg,
-                            scale,
-                            uv_min: Vec2::new(u0, v0),
-                            uv_max: Vec2::new(u1, v1),
-                            tileset: mapping.kind,
-                        });
-                    }
-
-                    if mapping.kind == TilesetKind::Main {
-                        match local_id {
-                            0 => {
-                                initial_spawn_pos = Vec2::new(x, y - 8.0);
-                                interactives.push(InteractiveTile {
-                                    pos,
-                                    size,
-                                    kind: InteractiveKind::SpawnPoint,
-                                    activated: true,
-                                });
-                            }
-                            1 => {
-                                interactives.push(InteractiveTile {
-                                    pos,
-                                    size,
-                                    kind: InteractiveKind::Moon,
-                                    activated: false,
-                                });
-                            }
-                            3 => {
-                                interactives.push(InteractiveTile {
-                                    pos,
-                                    size,
-                                    kind: InteractiveKind::Checkpoint,
-                                    activated: false,
-                                });
-                            }
-                            5 => {
-                                interactives.push(InteractiveTile {
-                                    pos,
-                                    size,
-                                    kind: InteractiveKind::LevelExit,
-                                    activated: false,
-                                });
-                            }
-                            6 => {
-                                interactives.push(InteractiveTile {
-                                    pos,
-                                    size,
-                                    kind: InteractiveKind::Light,
-                                    activated: true,
-                                });
-                            }
-                            8 => {
-                                solid_tile_coords.push((col, row));
-                            }
-                            9 => {
-                                one_way_tile_coords.push((col, row));
-                            }
-                            10 => {
-                                crate_spawns.push(pos);
-                            }
-                            11 => {
-                                // Ice tile acts as a solid collider (preventing seams) and registers as ice
-                                solid_tile_coords.push((col, row));
-                                ice_tile_coords.push((col, row));
-                            }
-                            12 => {
-                                let void_box = AABB::from_pos_size(
-                                    pos + Vec2::new(2.0, 2.0),
-                                    size - Vec2::new(4.0, 4.0),
-                                );
-                                void_colliders.push(void_box);
-                            }
-                            13 => {
-                                spike_colliders.push(calculate_spike_aabb(pos, rot_deg, scale));
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
+            builder.process_layer(layer_csv, width, tile_size, &tileset_mappings);
         }
 
-        // Merge horizontal colliders in the same row
-        let solid_colliders = merge_horizontal_colliders(&solid_tile_coords, tile_size);
-        let one_way_platforms = merge_horizontal_colliders(&one_way_tile_coords, tile_size);
-        let ice_colliders = merge_horizontal_colliders(&ice_tile_coords, tile_size);
-
-        // Parse interactive note and instruction objects from TMX object groups
+        let solid_colliders = merge_horizontal_colliders(&builder.solid_coords, tile_size);
+        let one_way_platforms = merge_horizontal_colliders(&builder.one_way_coords, tile_size);
+        let ice_colliders = merge_horizontal_colliders(&builder.ice_coords, tile_size);
         let notes = extract_note_objects(&content, tile_size, &tileset_mappings);
 
-        // Fallback spawn check in object groups
-        if interactives.iter().all(|i| i.kind != InteractiveKind::SpawnPoint) {
-            if let Some(obj_spawn) = extract_object_spawn(&content) {
-                initial_spawn_pos = obj_spawn;
-            }
+        // Fall back to object-group spawn marker if no SpawnPoint tile was placed
+        if builder
+            .interactives
+            .iter()
+            .all(|i| i.kind != InteractiveKind::SpawnPoint)
+            && let Some(obj_spawn) = extract_object_spawn(&content)
+        {
+            builder.initial_spawn_pos = obj_spawn;
         }
 
-        // Fallback visuals from individual tile coordinates if visual layer was empty
-        if visuals.is_empty() && !solid_tile_coords.is_empty() {
+        // Fall back to solid tile visuals if no decorative layer tiles were present
+        if builder.visuals.is_empty() && !builder.solid_coords.is_empty() {
             let (u0, u1, v0, v1) = calc_tile_uv(8, 8.0, 8.0);
-            for &(col, row) in &solid_tile_coords {
-                visuals.push(TileVisual {
+            for &(col, row) in &builder.solid_coords {
+                builder.visuals.push(TileVisual {
                     pos: Vec2::new(col as f32 * tile_size, row as f32 * tile_size),
                     rot_deg: 0.0,
                     scale: Vec2::ONE,
@@ -249,14 +276,12 @@ impl TmxMap {
             "assets/tilesets/ts_bricks.png",
             &renderer.texture_bind_group_layout,
         )?;
-
         let prototype_texture = Texture::from_file(
             &renderer.device,
             &renderer.queue,
             "assets/tilesets/ts_prototype.png",
             &renderer.texture_bind_group_layout,
         )?;
-
         let main_texture = Texture::from_file(
             &renderer.device,
             &renderer.queue,
@@ -268,15 +293,15 @@ impl TmxMap {
             width,
             height,
             tile_size,
-            initial_spawn_pos,
-            visuals,
+            initial_spawn_pos: builder.initial_spawn_pos,
+            visuals: builder.visuals,
             solid_colliders,
             one_way_platforms,
             ice_colliders,
-            void_colliders,
-            spike_colliders,
-            crate_spawns,
-            interactives,
+            void_colliders: builder.void_colliders,
+            spike_colliders: builder.spike_colliders,
+            crate_spawns: builder.crate_spawns,
+            interactives: builder.interactives,
             notes,
             bricks_texture,
             prototype_texture,
@@ -284,7 +309,7 @@ impl TmxMap {
         })
     }
 
-    //------------[Resolve tileset texture reference]-------------------
+    //------------[Resolve texture reference for tileset kind]-------------------
     fn tileset_texture(&self, kind: TilesetKind) -> &Texture {
         match kind {
             TilesetKind::Bricks => &self.bricks_texture,
@@ -293,22 +318,25 @@ impl TmxMap {
         }
     }
 
-    //------------[Render visible map tiles]-------------------
-    pub fn render(&self, renderer: &mut WgpuRenderer, cam_pos: Vec2, viewport: Vec2, show_debug_tiles: bool) {
+    //------------[Render visible map tiles, note visuals, and uncollected Moon items]-------------------
+    pub fn render(
+        &self,
+        renderer: &mut WgpuRenderer,
+        cam_pos: Vec2,
+        viewport: Vec2,
+        show_debug_tiles: bool,
+    ) {
         let view_box = AABB::from_pos_size(
             cam_pos - Vec2::splat(self.tile_size * 2.0),
             viewport + Vec2::splat(self.tile_size * 4.0),
         );
-        let tile_vec = Vec2::new(self.tile_size, self.tile_size);
+        let tile_vec = Vec2::splat(self.tile_size);
 
         for tile in &self.visuals {
-            // Functional tiles (ts_main) are hidden unless debug is on
             if tile.tileset == TilesetKind::Main && !show_debug_tiles {
                 continue;
             }
-
-            let tile_box = AABB::from_pos_size(tile.pos, tile_vec);
-            if view_box.overlaps(&tile_box) {
+            if view_box.overlaps(&AABB::from_pos_size(tile.pos, tile_vec)) {
                 let tex = self.tileset_texture(tile.tileset);
                 let tint = if tile.tileset == TilesetKind::Main {
                     [1.0, 1.0, 1.0, 0.85]
@@ -329,62 +357,59 @@ impl TmxMap {
             }
         }
 
-        // Render tile visuals placed via Tiled note objects
+        // Render tile visuals placed on Tiled note objects
         for note in &self.notes {
-            if let Some(visual) = &note.visual {
-                // Functional tiles (ts_main) on note objects are hidden unless debug is on
-                if visual.tileset == TilesetKind::Main && !show_debug_tiles {
-                    continue;
-                }
-                let note_box = AABB::from_pos_size(note.pos, note.size);
-                if view_box.overlaps(&note_box) {
-                    let tex = self.tileset_texture(visual.tileset);
-                    renderer.draw_texture_rect_rotated(
-                        note.pos,
-                        note.size,
-                        visual.rot_deg,
-                        visual.scale,
-                        visual.uv_min,
-                        visual.uv_max,
-                        tex.id,
-                        &tex.bind_group,
-                        [1.0, 1.0, 1.0, 1.0],
-                    );
-                }
+            let Some(visual) = &note.visual else {
+                continue;
+            };
+            if visual.tileset == TilesetKind::Main && !show_debug_tiles {
+                continue;
+            }
+            if view_box.overlaps(&AABB::from_pos_size(note.pos, note.size)) {
+                let tex = self.tileset_texture(visual.tileset);
+                renderer.draw_texture_rect_rotated(
+                    note.pos,
+                    note.size,
+                    visual.rot_deg,
+                    visual.scale,
+                    visual.uv_min,
+                    visual.uv_max,
+                    tex.id,
+                    &tex.bind_group,
+                    [1.0, 1.0, 1.0, 1.0],
+                );
             }
         }
 
         // Render unactivated Moon collectible items directly from ts_main (hidden once picked up)
         let (moon_u0, moon_u1, moon_v0, moon_v1) = calc_tile_uv(1, 8.0, 8.0);
         for item in &self.interactives {
-            if item.kind == InteractiveKind::Moon && !item.activated {
-                let item_box = AABB::from_pos_size(item.pos, item.size);
-                if view_box.overlaps(&item_box) {
-                    renderer.draw_texture_rect_rotated(
-                        item.pos,
-                        item.size,
-                        0.0,
-                        Vec2::ONE,
-                        Vec2::new(moon_u0, moon_v0),
-                        Vec2::new(moon_u1, moon_v1),
-                        self.main_texture.id,
-                        &self.main_texture.bind_group,
-                        [1.0, 1.0, 1.0, 1.0],
-                    );
-                }
+            if item.kind == InteractiveKind::Moon
+                && !item.activated
+                && view_box.overlaps(&AABB::from_pos_size(item.pos, item.size))
+            {
+                renderer.draw_texture_rect_rotated(
+                    item.pos,
+                    item.size,
+                    0.0,
+                    Vec2::ONE,
+                    Vec2::new(moon_u0, moon_v0),
+                    Vec2::new(moon_u1, moon_v1),
+                    self.main_texture.id,
+                    &self.main_texture.bind_group,
+                    [1.0, 1.0, 1.0, 1.0],
+                );
             }
         }
     }
 }
 
 //------------[Merge contiguous horizontal tile colliders into single AABBs]-------------------
-// Scans sorted tile coordinates and merges horizontally adjacent tiles in the same row
 pub fn merge_horizontal_colliders(tiles: &[(u32, u32)], tile_size: f32) -> Vec<AABB> {
     if tiles.is_empty() {
         return Vec::new();
     }
     let mut sorted = tiles.to_vec();
-    // Sort by row first, then column
     sorted.sort_unstable_by_key(|&(col, row)| (row, col));
     sorted.dedup();
 
@@ -395,31 +420,33 @@ pub fn merge_horizontal_colliders(tiles: &[(u32, u32)], tile_size: f32) -> Vec<A
 
     for &(col, row) in &sorted[1..] {
         if row == current_row && col == end_col + 1 {
-            // Contiguous tile in the same row extends the current collider
             end_col = col;
         } else {
-            // Gap or row boundary reached: finish the current collider span
             let x = start_col as f32 * tile_size;
             let y = current_row as f32 * tile_size;
             let width = (end_col - start_col + 1) as f32 * tile_size;
-            merged.push(AABB::from_pos_size(Vec2::new(x, y), Vec2::new(width, tile_size)));
-
+            merged.push(AABB::from_pos_size(
+                Vec2::new(x, y),
+                Vec2::new(width, tile_size),
+            ));
             current_row = row;
             start_col = col;
             end_col = col;
         }
     }
 
-    // Finish final span
     let x = start_col as f32 * tile_size;
     let y = current_row as f32 * tile_size;
     let width = (end_col - start_col + 1) as f32 * tile_size;
-    merged.push(AABB::from_pos_size(Vec2::new(x, y), Vec2::new(width, tile_size)));
+    merged.push(AABB::from_pos_size(
+        Vec2::new(x, y),
+        Vec2::new(width, tile_size),
+    ));
 
     merged
 }
 
-//------------[Calculate rotated spike AABB]-------------------
+//------------[Calculate rotated spike collision AABB]-------------------
 pub fn calculate_spike_aabb(pos: Vec2, rot_deg: f32, scale: Vec2) -> AABB {
     let corners = [
         Vec2::new(3.0, 16.0),

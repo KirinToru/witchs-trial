@@ -9,8 +9,13 @@ pub struct TimeAccumulator {
 impl TimeAccumulator {
     //------------[Create time accumulator]-------------------
     pub fn new(fixed_hz: f32) -> Self {
+        let safe_hz = if fixed_hz > 0.0 && fixed_hz.is_finite() {
+            fixed_hz
+        } else {
+            60.0
+        };
         Self {
-            fixed_dt: 1.0 / fixed_hz,
+            fixed_dt: 1.0 / safe_hz,
             accumulator: 0.0,
             last_time: Instant::now(),
         }
@@ -49,7 +54,7 @@ impl TimeAccumulator {
 
     //------------[Set simulation frequency]-------------------
     pub fn set_hz(&mut self, fixed_hz: f32) {
-        if fixed_hz > 0.0 {
+        if fixed_hz > 0.0 && fixed_hz.is_finite() {
             self.fixed_dt = 1.0 / fixed_hz;
         }
     }
@@ -84,7 +89,7 @@ impl FrameLimiter {
 
     //------------[Wait for remaining frame duration]-------------------
     pub fn wait_remaining(&self, frame_start: Instant) {
-        if let Some(fps) = self.target_fps {
+        if let Some(fps) = self.target_fps.filter(|&f| f > 0) {
             let target_duration = std::time::Duration::from_secs_f64(1.0 / fps as f64);
             let elapsed = frame_start.elapsed();
             if elapsed < target_duration {

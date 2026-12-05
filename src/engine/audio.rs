@@ -185,22 +185,7 @@ impl AudioSystem {
         }
     }
 
-    //------------[Create silent headless audio system for unit tests]-------------------
-    #[allow(dead_code)]
-    pub fn new_headless() -> Self {
-        Self {
-            sink: None,
-            music_player: None,
-            sfx_cache: HashMap::new(),
-            last_sfx_played: HashMap::new(),
-            current_track: None,
-            music_paused: false,
-            music_volume: 0.7,
-            sfx_volume: 0.8,
-        }
-    }
-
-    //------------[Start looping music track if not already playing]-------------------
+    //------------[Start looping music track if not already active]-------------------
     pub fn play_music(&mut self, track: MusicTrack) {
         if self.current_track == Some(track) {
             return;
@@ -211,15 +196,16 @@ impl AudioSystem {
             old_player.stop();
         }
 
+        // Remember requested track right away so missing or broken files never spam disk or logs every frame
+        self.current_track = Some(track);
+
         let Some(sink) = &self.sink else {
-            self.current_track = Some(track);
             return;
         };
 
         // Music prefers OGG first, then WAV
         let stem = track.file_stem();
         let Some(bytes) = Self::load_audio_bytes("assets/audio/music", stem, &["ogg", "wav"]) else {
-            self.current_track = None;
             log::warn!(
                 "Missing music asset for {:?}: expected assets/audio/music/{}.ogg or .wav",
                 track,
@@ -241,10 +227,8 @@ impl AudioSystem {
                 player.append(looped_decoder);
                 sink.mixer().add(queue_rx);
                 self.music_player = Some(player);
-                self.current_track = Some(track);
             }
             Err(err) => {
-                self.current_track = None;
                 log::warn!("Failed to decode music asset for {:?}: {}", track, err);
             }
         }
@@ -278,10 +262,10 @@ impl AudioSystem {
             _ => Duration::from_millis(60),
         };
         let now = Instant::now();
-        if let Some(&last_time) = self.last_sfx_played.get(&event) {
-            if now.duration_since(last_time) < min_cooldown {
-                return;
-            }
+        if let Some(&last_time) = self.last_sfx_played.get(&event)
+            && now.duration_since(last_time) < min_cooldown
+        {
+            return;
         }
 
         let Some(sink) = &self.sink else {

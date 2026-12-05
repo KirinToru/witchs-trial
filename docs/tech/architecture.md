@@ -48,43 +48,43 @@ The engine is structured into six modular subsystems:
 ### Subsystems Breakdown
 
 1. `engine`:
-   - `WgpuRenderer`: Hardware-accelerated 2D quad and textured sprite batch renderer built on `wgpu`. Optimizes GPU uploads via `should_upload_camera_uniform` (skipping redundant `camera_buffer` writes when viewport dimensions are unchanged), acquires the swapchain frame before writing `vertex_buffer`, handles full `CurrentSurfaceTexture` recovery (`Outdated`/`Lost`/`Timeout`/`Occluded`), measures bitmap strings via `measure_debug_text`, and polls non-blockingly (`wgpu::PollType::Poll`).
-   - `PsxUniforms` & `psx_post.wgsl`: Fullscreen post-processing pass applying authentic 15-bit RGB555 color quantization, 4x4 ordered Bayer dithering, soft scanlines, and subtle corner vignette over the rendered world and menu. Bypassed completely when disabled.
-   - `AudioSystem`: Disk-and-embedded audio engine built on `rodio 0.23.0` (`wav`/`vorbis`), streaming looping music (`Menu`, `Level`) via `Decoder::new_looped` with pause control, supporting 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), and falling back silently when no audio hardware is present.
+   - `renderer/` (`mod.rs`, `types.rs`, `pipeline.rs`, `draw.rs`): Hardware-accelerated 2D quad and textured sprite batch renderer built on `wgpu`. Defines `WORLD_VIEWPORT_SIZE` (`512x288`, 16:9) and `UI_VIEWPORT_SIZE` (`640x360`, 16:9), preserves strict `16:9` aspect ratio with centered letterbox/pillarbox viewports (`compute_aspect_viewport`) across non-16:9 windows while filling `1280x720` and `1920x1080` at 100%, uses a dedicated pre-uploaded `640x360` UI camera bind group alongside lazy `camera_buffer` uploads (`should_upload_camera_uniform`), acquires the swapchain frame before writing `vertex_buffer`, handles full `CurrentSurfaceTexture` recovery (`Outdated`/`Lost`/`Timeout`/`Occluded`), measures bitmap strings via `measure_debug_text`, and polls non-blockingly (`wgpu::PollType::Poll`).
+   - `PsxUniforms` & `psx_post.wgsl`: Fullscreen post-processing pass rendered strictly inside the active `16:9` content rectangle, applying authentic 15-bit RGB555 color quantization, 4x4 ordered Bayer dithering, soft scanlines, and subtle corner vignette over the rendered world and menu. Bypassed completely when disabled.
+   - `AudioSystem`: Disk-and-embedded audio engine built on `rodio 0.23.0` (`wav`/`vorbis`), streaming looping music (`Menu`, `Level`) via `Decoder::new_looped` with pause control, supporting 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), preventing retry/log spam on missing tracks, and falling back silently when no audio hardware is present.
    - `assets` & `build.rs`: Hybrid resource loader powered by `include_dir`, embedding the entire `assets/` tree into the binary while checking disk overrides relative to CWD and executable location first (`build.rs` emits `cargo:rerun-if-changed=assets`).
-   - `InputState`: Bitmask-driven keyboard state tracking single-frame edges and continuous presses.
-   - `TimeAccumulator`: Fixed-timestep accumulator ensuring deterministic physics simulation at configurable frequencies (and safely resetting in Menu, Pause, and Dynamic mode).
-   - `FrameLimiter`: Precision sleep and busy-spin frame rate limiter matching monitor refresh rate or custom FPS caps.
-   - `Texture`: GPU texture resource loader and bind group manager using `assets::load_bytes`.
+   - `InputState`: Bitmask-driven keyboard state tracking single-frame edges, continuous presses, and full key clear on focus loss (`clear_all`).
+   - `TimeAccumulator`: Fixed-timestep accumulator with non-positive frequency guards ensuring deterministic physics simulation at configurable frequencies (and safely resetting in Menu, Pause, and Dynamic mode).
+   - `FrameLimiter`: Precision sleep and busy-spin frame rate limiter (guarded against zero FPS) matching monitor refresh rate or custom FPS caps.
+   - `Texture`: Minimal GPU texture handle (`id`, `bind_group`) loaded via `assets::load_bytes`.
    - `DebugFont`: Built-in bitmap font generator for diagnostic overlays and HUD telemetry.
 
-2. `game`:
-   - Coordinates active map data, player entity, pushable crates, camera follow tracking, interactive notes (`active_note`, `nearby_note`, `render_note_overlay` with optional `assets/ui/note_paper.png` override and clean simulation pause while reading), nearby checkpoint `[W]` prompts (`nearby_checkpoint`, shared `draw_interact_badge`), and compact dynamically-sized F3 HUD diagnostics (`measure_debug_text` at `0.60` scale).
-   - Manages level lifecycle: initial spawn, checkpoints (persisting both position and active Witch/Beast form across respawns while resetting to Witch on full restart), bottom pit death, victory exit trigger, and death fade transitions.
+2. `game/` (`mod.rs`, `render.rs`, `interact.rs`):
+   - Coordinates active map data, player entity, pushable crates, `512x288` world camera tracking with safe clamping and small-map centering (`compute_clamped_camera_target`), interactive notes (`active_note`, `nearby_note`, `render_note_overlay` fitted to `408x228` in `512x288` with optional `assets/ui/note_paper.png` override and clean simulation pause while reading), nearby checkpoint `[W]` prompts (`nearby_checkpoint`, shared `draw_interact_badge`), and compact F3 HUD diagnostics (`measure_debug_text` at `0.60` scale in `640x360` UI space while world colliders align in `512x288` world space).
+   - Manages level lifecycle: initial spawn, checkpoints (persisting both position and active Witch/Beast form across respawns while resetting interactives and Witch form on full restart), bottom pit death, victory exit trigger, and death fade transitions.
    - Updates crates first via `PushableBox::update_all`, then updates the player via `Player::update`.
-   - Separates world rendering batches (subject to PSX post-processing) from UI rendering batches (F3 diagnostic HUD rendered crisp).
+   - Separates world rendering batches (subject to PSX post-processing) from UI rendering batches (F3 diagnostic overlays and HUD rendered crisp).
 
-3. `player`:
-   - Kinematic controller implementing variable jump height, coyote time, jump buffering, wall sliding, single wall-jump limit against the same wall, and air dashing.
-   - Visual animation controller (`PlayerState` 10-state FSM: `Idle`, `Walk`, `Run`, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `DashFreeze`, `Dash`) mapped onto a scaled `40x40` px `2x14` heterochromia spritesheet (`72x504` px) with measured opaque bounds (`compute_sprite_render_rect` keeping feet on collider bottom and `Push`/`WallSlide` hands flush against crates/walls), asymmetric blinking (`2.40s` / `0.15s`), speed-based `Walk`/`Run` split (`180.0 px/s`), non-blocking `JumpPrep` (`0.06s`), `DashFreeze` (`dash1`) -> non-looping `Dash` (`dash2` -> `jumpprep`), and left-blink UV mirroring.
+3. `player/` (`mod.rs`, `movement.rs`, `animation.rs`, `collision.rs`, `crate_collision.rs`, `render.rs`, `state.rs`, `kinematics.rs`):
+   - Kinematic controller (`movement.rs`) implementing variable jump height, coyote time, jump buffering, wall sliding, single wall-jump limit against the same wall, and air dashing.
+   - Visual animation controller (`state.rs` + `animation.rs`, 10-state `PlayerState` FSM using exhaustive `match`: `Idle`, `Walk`, `Run`, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `DashFreeze`, `Dash`) mapped onto a scaled `40x40` px `2x14` heterochromia spritesheet (`72x504` px) with measured opaque bounds (`render.rs`, `compute_sprite_render_rect` keeping feet on collider bottom and `Push`/`WallSlide` hands flush against crates/walls), asymmetric blinking (`2.40s` / `0.15s`), speed-based `Walk`/`Run` split (`180.0 px/s`), non-blocking `JumpPrep` (`0.06s`), `DashFreeze` (`dash1`) -> non-looping `Dash` (`dash2` -> `jumpprep`), and left-blink UV mirroring.
    - Form transformation: supports Witch form and The Beast form with enhanced movement multipliers, wall sticking, and 2.0s damage i-frames with knockback on spike collision.
-   - Collision resolution module executing adaptive sub-stepped AABB checks against solid walls, one-way platforms, spikes, void pits, ice surfaces, and pushable crates with flush (`0.0 px` gap) chain pushing blocked by solid walls, `Void`, and `Spike` colliders.
+   - Collision resolution modules (`collision.rs` + `crate_collision.rs`) executing adaptive sub-stepped AABB checks against solid walls, one-way platforms, spikes, void pits, ice surfaces, and pushable crates with flush (`0.0 px` gap) chain pushing blocked by solid walls, `Void`, and `Spike` colliders.
 
-4. `physics`:
+4. `physics/` (`mod.rs`, `pushable.rs`):
    - `AABB`: Lightweight Axis-Aligned Bounding Box geometry primitives with intersection detection (`overlaps`) and proximity testing (`touches`).
    - `PushableBox`: 2D physics entity with gravity, terminal velocity, ground friction (500.0 px/s^2), ice friction (110.0 px/s^2), sub-stepping, front-to-back directional `update_all` sorting for flush (`0.0 px`) crate contact, treating `Void` and `Spike` tiles identically to `Solid` blocks horizontally and vertically, and realistic slide deceleration.
 
-5. `map`:
-   - Custom XML/CSV parser for Tiled TMX map files loaded via `assets::load_string` (`demo.tmx`, `test_func.tmx`, `test_tilesets.tmx`).
+5. `map/` (`mod.rs`, `parser.rs`, `notes.rs`):
+   - Custom XML/CSV parser (`parser.rs`) for Tiled TMX map files loaded via `assets::load_string` (`demo.tmx`, `test_func.tmx`, `test_tilesets.tmx`), guarded against zero map dimensions and tile grid sizes.
    - Dynamic tileset resolution mapping arbitrary GIDs to texture UV atlas coordinates, hiding all non-collectible `TilesetKind::Main` (`ts_main`) tiles whenever `show_debug_tiles` (`F3`) is off while rendering unactivated `InteractiveKind::Moon` collectibles directly from `ts_main` tile 1.
    - Horizontal collider merging algorithm combining adjacent solid tiles, platforms, and ice surfaces into consolidated AABB bars.
    - Decodes tile rotation flags (horizontal flip, vertical flip, diagonal flip) and transforms rotated spike hitboxes.
-   - Parses interactive note objects (`NoteObject`) via `extract_note_objects` (decoding XML entities and converting Tile Object bottom-left Y coordinates) and wraps display lines with `wrap_note_text`.
+   - Parses interactive note objects (`notes.rs`, `NoteObject`) via `extract_note_objects` (decoding XML entities and converting Tile Object bottom-left Y coordinates) and wraps display lines with `wrap_note_text`.
 
-6. `menu`:
-   - Keyboard-driven UI supporting Main, Map Select, Settings, Pause, and Level Complete screens.
+6. `menu/` (`mod.rs`, `types.rs`, `render.rs`):
+   - Keyboard-driven UI rendered in `UI_VIEWPORT_SIZE` (`640x360`), supporting Main, Map Select, Settings, Pause, and Level Complete screens via shared layout and row helpers.
    - Handles real-time adjustments of window mode, VSync, target FPS lock, timestep simulation modes, auto-bhop toggles, PSX post-processing shader, Music/SFX volume sliders, and GPU backend selection.
-   - Persistent settings storage via `settings.cfg` resolved alongside the executable (`settings_file_path()`).
+   - Persistent settings storage via `settings.cfg` resolved alongside the executable (`settings_file_path()`), logging warnings on I/O errors.
 
 ---
 
@@ -141,4 +141,4 @@ To build and open the interactive documentation in your default browser:
 cargo doc --document-private-items --no-deps --open
 ```
 
-The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 70 headless unit tests across all subsystems (engine: 4, map: 9, menu: 13, physics: 5, player: 39).
+The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 72 headless unit tests across all subsystems (engine: 5, game: 1, map: 9, menu: 13, physics: 5, player: 39).
