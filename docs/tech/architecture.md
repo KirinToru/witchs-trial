@@ -75,8 +75,8 @@ The engine is structured into six modular subsystems:
    - `PushableBox`: 2D physics entity with gravity, terminal velocity, ground friction (500.0 px/s^2), ice friction (110.0 px/s^2), sub-stepping, front-to-back directional `update_all` sorting for flush (`0.0 px`) crate contact, treating `Void` and `Spike` tiles identically to `Solid` blocks horizontally and vertically, and realistic slide deceleration.
 
 5. `map`:
-   - Custom XML/CSV parser for Tiled TMX map files loaded via `assets::load_string` (`demo.tmx`, `test_func.tmx`, `test_platforms.tmx`, `test_tilesets.tmx`, `test_traps.tmx`).
-   - Dynamic tileset resolution mapping arbitrary GIDs to texture UV atlas coordinates, while completely hiding all `TilesetKind::Main` (`ts_main`) tiles - including crate spawns and `ts_main` note visuals - whenever `show_debug_tiles` (`F3`) is off, and rendering unactivated `InteractiveKind::Moon` items via optional `assets/items/moon.png` or `draw_procedural_moon` crescent fallback.
+   - Custom XML/CSV parser for Tiled TMX map files loaded via `assets::load_string` (`demo.tmx`, `test_func.tmx`, `test_tilesets.tmx`).
+   - Dynamic tileset resolution mapping arbitrary GIDs to texture UV atlas coordinates, hiding all non-collectible `TilesetKind::Main` (`ts_main`) tiles whenever `show_debug_tiles` (`F3`) is off while rendering unactivated `InteractiveKind::Moon` collectibles directly from `ts_main` tile 1.
    - Horizontal collider merging algorithm combining adjacent solid tiles, platforms, and ice surfaces into consolidated AABB bars.
    - Decodes tile rotation flags (horizontal flip, vertical flip, diagonal flip) and transforms rotated spike hitboxes.
    - Parses interactive note objects (`NoteObject`) via `extract_note_objects` (decoding XML entities and converting Tile Object bottom-left Y coordinates) and wraps display lines with `wrap_note_text`.

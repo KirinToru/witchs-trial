@@ -8,7 +8,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 
 - Pure 2D platformer kinematics featuring variable jump heights, coyote time, jump buffering, wall sliding, air dashing with smooth taper, and bunny hop momentum chaining.
 - 2x14 heterochromia character animation sheet (`72x504` px) rendered at `40x40` px with measured opaque alignment (`Idle` blinking, `Walk` < 180 px/s, `Run` >= 180 px/s, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `DashFreeze` `dash1`, and non-looping `Dash` `dash2` -> `jumpprep`).
-- Playable levels in `assets/maps/`: `demo.tmx` alongside test maps (`test_func.tmx`, `test_platforms.tmx`, `test_tilesets.tmx`, `test_traps.tmx`), with technical `ts_main` tiles hidden outside `F3` debug mode and dedicated `Moon` collectible rendering (optional `assets/items/moon.png` or procedural crescent fallback).
+- Playable levels in `assets/maps/`: `demo.tmx` alongside test maps (`test_func.tmx`, `test_tilesets.tmx`), with non-collectible technical `ts_main` tiles hidden outside `F3` debug mode and collectible `Moon` tiles (`ts_main` tile 1) rendered until pickup.
 - Strict wall-jump limit preventing continuous climbing on the same vertical wall surface until grounded.
 - The Beast transformation: collecting the Moon transforms the player into The Beast, granting increased speed and jump force, wall sticking, and 2.0s invulnerability (i-frames) with knockback on spike damage instead of instant death.
 - Ice tile mechanics: slippery surfaces with low friction and acceleration, maintaining full horizontal momentum upon airborne jump.

@@ -75,7 +75,6 @@ pub struct TmxMap {
     pub bricks_texture: Texture,
     pub prototype_texture: Texture,
     pub main_texture: Texture,
-    pub moon_texture: Option<Texture>,
 }
 
 impl TmxMap {
@@ -265,15 +264,6 @@ impl TmxMap {
             &renderer.texture_bind_group_layout,
         )?;
 
-        // Load optional collectible Moon texture if provided in assets/items/moon.png
-        let moon_texture = Texture::from_file(
-            &renderer.device,
-            &renderer.queue,
-            "assets/items/moon.png",
-            &renderer.texture_bind_group_layout,
-        )
-        .ok();
-
         Ok(Self {
             width,
             height,
@@ -291,7 +281,6 @@ impl TmxMap {
             bricks_texture,
             prototype_texture,
             main_texture,
-            moon_texture,
         })
     }
 
@@ -365,74 +354,24 @@ impl TmxMap {
             }
         }
 
-        // Render unactivated Moon collectible items with optional asset or procedural crescent
+        // Render unactivated Moon collectible items directly from ts_main (hidden once picked up)
+        let (moon_u0, moon_u1, moon_v0, moon_v1) = calc_tile_uv(1, 8.0, 8.0);
         for item in &self.interactives {
             if item.kind == InteractiveKind::Moon && !item.activated {
                 let item_box = AABB::from_pos_size(item.pos, item.size);
                 if view_box.overlaps(&item_box) {
-                    if let Some(tex) = &self.moon_texture {
-                        renderer.draw_sprite(item.pos, item.size, tex);
-                    } else {
-                        draw_procedural_moon(renderer, item.pos, item.size);
-                    }
-
-                    // Show original ts_main Moon marker only when F3 debug tiles are visible
-                    if show_debug_tiles {
-                        let (moon_u0, moon_u1, moon_v0, moon_v1) = calc_tile_uv(1, 8.0, 8.0);
-                        renderer.draw_texture_rect_rotated(
-                            item.pos,
-                            item.size,
-                            0.0,
-                            Vec2::ONE,
-                            Vec2::new(moon_u0, moon_v0),
-                            Vec2::new(moon_u1, moon_v1),
-                            self.main_texture.id,
-                            &self.main_texture.bind_group,
-                            [1.0, 1.0, 1.0, 0.65],
-                        );
-                    }
+                    renderer.draw_texture_rect_rotated(
+                        item.pos,
+                        item.size,
+                        0.0,
+                        Vec2::ONE,
+                        Vec2::new(moon_u0, moon_v0),
+                        Vec2::new(moon_u1, moon_v1),
+                        self.main_texture.id,
+                        &self.main_texture.bind_group,
+                        [1.0, 1.0, 1.0, 1.0],
+                    );
                 }
-            }
-        }
-    }
-}
-
-//------------[Render procedural pixel-art crescent moon inside tile bounds]-------------------
-fn draw_procedural_moon(renderer: &mut WgpuRenderer, pos: Vec2, size: Vec2) {
-    let center = pos + size * 0.5;
-    // Soft pale halo centered behind crescent
-    renderer.draw_quad(
-        center - Vec2::splat(11.0),
-        Vec2::splat(22.0),
-        [0.82, 0.88, 1.00, 0.16],
-    );
-
-    // 10x10 pixel-art crescent mask rendered at 2x2 px per pixel (20x20 px total)
-    const MOON_MASK: [u16; 10] = [
-        0b0001111000,
-        0b0011111100,
-        0b0111100000,
-        0b1111000000,
-        0b1111000000,
-        0b1111000000,
-        0b1111000000,
-        0b0111100000,
-        0b0011111100,
-        0b0001111000,
-    ];
-    let px = 2.0;
-    let origin = center - Vec2::splat(10.0);
-
-    for (row_idx, &bits) in MOON_MASK.iter().enumerate() {
-        for col_idx in 0..10 {
-            if (bits >> (9 - col_idx)) & 1 == 1 {
-                let pixel_pos = origin + Vec2::new(col_idx as f32 * px, row_idx as f32 * px);
-                let color = if row_idx < 3 || col_idx < 2 {
-                    [1.00, 0.98, 0.88, 1.0]
-                } else {
-                    [0.88, 0.90, 0.98, 1.0]
-                };
-                renderer.draw_quad(pixel_pos, Vec2::splat(px), color);
             }
         }
     }

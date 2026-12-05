@@ -7,7 +7,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 ### Available Maps (`assets/maps/`)
 
 - `demo.tmx` - playable demonstration level combining movement challenges, interactive notes, crates, and hazards.
-- `test_func.tmx`, `test_platforms.tmx`, `test_tilesets.tmx`, `test_traps.tmx` - targeted test maps for mechanics, platforms, tilesets, and traps.
+- `test_func.tmx`, `test_tilesets.tmx` - targeted test maps for mechanics and tilesets.
 
 ### Mechanics and Entities
 
@@ -20,7 +20,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
    - Bunny hop momentum preservation when timing jumps upon landing.
 
 2. **The Beast Form**:
-   - Activated upon touching the Moon collectible item (rendered using optional `assets/items/moon.png` or a procedural pixel-art crescent fallback; disappears immediately on pickup and reappears on respawn/restart).
+   - Activated upon touching the Moon collectible item (rendered from `ts_main` tile 1; disappears immediately on pickup and reappears on respawn/restart).
    - Augmented movement and jump capabilities (+40% horizontal speed, +25% jump velocity impulse, +35% dash speed to 810 px/s, and +50% dash duration to 0.30s).
    - Wall sticking allows gripping walls indefinitely.
    - Spike immunity buffer: on spike contact, rather than dying, reverts to Witch form with 2.0s invulnerability (i-frames) and knockback impulse.
