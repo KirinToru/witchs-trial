@@ -17,7 +17,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 - Sub-stepped discrete AABB collision detection and merged horizontal collider generation to prevent ghost vertex snagging.
 - Custom rendering pipeline built on `wgpu`, supporting Vulkan, DirectX 12, Metal, and OpenGL.
 - Disk-and-embedded audio subsystem powered by `rodio 0.23.0` (`wav`/`vorbis`), supporting looping menu/level music via `Decoder::new_looped` with pause control, 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), independent `Music Volume` / `SFX Volume` sliders (0-100%), and silent headless fallback.
-- Interactive in-world notes (`NoteObject`) parsed from Tiled `<objectgroup>` layers: approach and press `W` to read while cleanly pausing simulation (supporting optional `assets/ui/note_paper.png` override).
+- Interactive in-world notes (`NoteObject`) parsed from Tiled `<objectgroup>` layers and checkpoints: `[W]` prompts appear above nearby notes and checkpoints; pressing `W` opens notes while cleanly pausing simulation (supporting optional `assets/ui/note_paper.png` override) or saves the checkpoint position and active Witch/Beast form across respawns.
 - Standalone single-executable distribution via `include_dir`: all `assets/` are compiled directly into the binary with optional local disk override support and `settings.cfg` stored alongside the executable.
 - Fixed-timestep physics simulation with configurable tick rates (30 Hz to 300 Hz) and sub-frame interpolation, alongside dynamic timestep mode.
 - Full keyboard navigation across Main, Map Select, Settings, Pause, and Level Complete screens.
@@ -34,7 +34,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 | `Up` | Navigate up in menus |
 | `Enter` | Confirm menu selection / Close open note |
 | `R` | Respawn / Hold to restart level |
-| `F3` | Toggle Diagnostic HUD and collider overlays |
+| `F3` | Toggle Diagnostic HUD, collider overlays, and hidden `ts_main` functional tiles |
 | `F4` | Quick cycle window mode (Windowed, Borderless, Exclusive) |
 | `Esc` | Pause / Close open note / Back to menu |
 
