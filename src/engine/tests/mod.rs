@@ -5,3 +5,4 @@ mod test_camera_uniform_upload_skip;
 mod test_aspect_viewport_16_9;
 mod test_light_culling_and_cap;
 mod test_frame_composite_plan;
+mod test_frame_limiter_adaptive_margin;

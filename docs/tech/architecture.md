@@ -54,7 +54,8 @@ The engine is structured into six modular subsystems:
    - `assets` & `build.rs`: Hybrid resource loader powered by `include_dir`, embedding the entire `assets/` tree into the binary while checking disk overrides relative to CWD and executable location first (`build.rs` emits `cargo:rerun-if-changed=assets`).
    - `InputState`: Bitmask-driven keyboard state tracking single-frame edges, continuous presses, and full key clear on focus loss (`clear_all`).
    - `TimeAccumulator`: Fixed-timestep accumulator with non-positive frequency guards ensuring deterministic physics simulation at configurable frequencies (and safely resetting in Menu, Pause, and Dynamic mode).
-   - `FrameLimiter`: Precision sleep and busy-spin frame rate limiter (guarded against zero FPS) matching monitor refresh rate or custom FPS caps.
+   - `FrameLimiter`: Deadline-scheduled frame rate limiter (`next_deadline`) with adaptive OS sleep margin (`4 ms` initial on Windows, `2 ms` elsewhere, dynamically raised on timer overshoot up to an `18 ms` cap via `update_sleep_margin`), skipping `std::thread::sleep` when remaining time is within `sleep_margin + 1 ms` (`sleep_duration_before_spin`) so high caps (e.g. 240/300 FPS) hit exact cadence while low caps (30/60 FPS) save CPU.
+   - Window & Focus Handling (`main.rs`): Keeps windows at `WindowLevel::Normal`, implements Windows Borderless mode via undecorated monitor-sized windows instead of `Fullscreen::Borderless` so `Alt+Tab` never gets blocked by `HWND_TOPMOST`, restores saved or centered `Windowed` positions, releases and minimizes `Exclusive` fullscreen on focus loss (restoring on refocus), and throttles unfocused background ticks with a `16 ms` sleep.
    - `Texture`: Minimal GPU texture handle (`id`, `bind_group`) loaded via `assets::load_bytes`.
    - `DebugFont`: Built-in bitmap font generator for diagnostic overlays and HUD telemetry.
 
@@ -142,4 +143,4 @@ To build and open the interactive documentation in your default browser:
 cargo doc --document-private-items --no-deps --open
 ```
 
-The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 75 headless unit tests across all subsystems (engine: 7, game: 1, map: 10, menu: 13, physics: 5, player: 39).
+The generated documentation is located at `target/doc/witchs_trial/index.html` and provides full-text search, type signatures, trait implementations, and direct source code links. The standalone project passes 76 headless unit tests across all subsystems (engine: 8, game: 1, map: 10, menu: 13, physics: 5, player: 39).

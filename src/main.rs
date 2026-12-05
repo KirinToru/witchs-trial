@@ -22,10 +22,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use glam::Vec2;
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
+use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{Fullscreen, Window, WindowId, WindowLevel};
 
 use crate::engine::{
     AudioSystem, FrameLimiter, GraphicsBackendOption, InputState, Key, MusicTrack, TimeAccumulator,
@@ -51,6 +51,9 @@ struct App {
     frame_limiter: FrameLimiter,
     last_frame_instant: Instant,
     last_windowed_size: PhysicalSize<u32>,
+    last_windowed_pos: Option<PhysicalPosition<i32>>,
+    window_focused: bool,
+    restore_exclusive_on_focus: bool,
 }
 
 impl App {
@@ -97,6 +100,37 @@ impl App {
             frame_limiter: FrameLimiter::new(),
             last_frame_instant: Instant::now(),
             last_windowed_size: PhysicalSize::new(1280, 720),
+            last_windowed_pos: None,
+            window_focused: true,
+            restore_exclusive_on_focus: false,
+        }
+    }
+
+    //------------[Apply borderless fullscreen safely without blocking Windows Alt+Tab]-------------------
+    fn apply_borderless_mode(window: &Window, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "windows")]
+        {
+            // Avoid winit Fullscreen::Borderless on Windows because it can set HWND_TOPMOST
+            window.set_fullscreen(None);
+            window.set_maximized(false);
+            window.set_decorations(false);
+            window.set_window_level(WindowLevel::Normal);
+
+            if let Some(monitor) = window
+                .current_monitor()
+                .or_else(|| event_loop.primary_monitor())
+                .or_else(|| event_loop.available_monitors().next())
+            {
+                window.set_outer_position(monitor.position());
+                let _ = window.request_inner_size(monitor.size());
+            }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = event_loop;
+            window.set_decorations(true);
+            window.set_window_level(WindowLevel::Normal);
+            window.set_fullscreen(Some(Fullscreen::Borderless(None)));
         }
     }
 
@@ -106,14 +140,41 @@ impl App {
         event_loop: &ActiveEventLoop,
         mode: WindowDisplayMode,
         last_windowed_size: PhysicalSize<u32>,
+        last_windowed_pos: Option<PhysicalPosition<i32>>,
     ) {
+        // Never leave the game window pinned above other applications
+        window.set_window_level(WindowLevel::Normal);
+
         match mode {
             WindowDisplayMode::Windowed => {
                 window.set_fullscreen(None);
+                window.set_maximized(false);
+                window.set_decorations(true);
+                window.set_window_level(WindowLevel::Normal);
                 let _ = window.request_inner_size(last_windowed_size);
+
+                // Restore saved window position or center on active monitor so title bar stays visible
+                if let Some(pos) = last_windowed_pos {
+                    window.set_outer_position(pos);
+                } else if let Some(monitor) = window
+                    .current_monitor()
+                    .or_else(|| event_loop.primary_monitor())
+                    .or_else(|| event_loop.available_monitors().next())
+                {
+                    let mon_pos = monitor.position();
+                    let mon_size = monitor.size();
+                    let offset_x =
+                        (mon_size.width.saturating_sub(last_windowed_size.width) / 2) as i32;
+                    let offset_y =
+                        (mon_size.height.saturating_sub(last_windowed_size.height) / 2) as i32;
+                    window.set_outer_position(PhysicalPosition::new(
+                        mon_pos.x + offset_x,
+                        mon_pos.y + offset_y,
+                    ));
+                }
             }
             WindowDisplayMode::Borderless => {
-                window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                Self::apply_borderless_mode(window, event_loop);
             }
             WindowDisplayMode::Exclusive => {
                 let monitor = window
@@ -122,9 +183,10 @@ impl App {
                     .or_else(|| event_loop.available_monitors().next());
                 let video_mode = monitor.and_then(|m| m.video_modes().next());
                 if let Some(m) = video_mode {
+                    window.set_decorations(false);
                     window.set_fullscreen(Some(Fullscreen::Exclusive(m)));
                 } else {
-                    window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                    Self::apply_borderless_mode(window, event_loop);
                 }
             }
         }
@@ -158,12 +220,14 @@ impl App {
 
     //------------[Apply modified settings immediately to renderer, audio, and timestep]-------------------
     fn apply_changed_settings(&mut self, event_loop: &ActiveEventLoop) {
+        self.restore_exclusive_on_focus = false;
         if let Some(renderer) = &mut self.renderer {
             Self::apply_window_mode(
                 &renderer.window,
                 event_loop,
                 self.menu.settings.window_mode,
                 self.last_windowed_size,
+                self.last_windowed_pos,
             );
             renderer.set_vsync(self.menu.settings.vsync);
             renderer.set_shader_mode(self.menu.settings.shader_mode);
@@ -175,6 +239,7 @@ impl App {
             self.time.set_hz(hz);
         }
         self.time.reset_accumulator();
+        self.frame_limiter.reset();
     }
 
     //------------[Update active menu screen and handle start, resume, and settings requests]-------------------
@@ -410,6 +475,8 @@ impl ApplicationHandler for App {
                 .expect("Failed to create window"),
         );
 
+        window.set_window_level(WindowLevel::Normal);
+
         if matches!(
             self.menu.settings.window_mode,
             WindowDisplayMode::Borderless | WindowDisplayMode::Exclusive
@@ -419,7 +486,13 @@ impl ApplicationHandler for App {
                 event_loop,
                 self.menu.settings.window_mode,
                 self.last_windowed_size,
+                self.last_windowed_pos,
             );
+        } else if let Ok(pos) = window.outer_position()
+            && pos.x > -10_000
+            && pos.y > -10_000
+        {
+            self.last_windowed_pos = Some(pos);
         }
 
         let mut renderer =
@@ -467,9 +540,50 @@ impl ApplicationHandler for App {
     ) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Focused(false) => {
-                // Release all held keys on focus loss so character never gets stuck moving
-                self.input.clear_all();
+            WindowEvent::Focused(focused) => {
+                self.window_focused = focused;
+                self.time.reset_accumulator();
+                self.frame_limiter.reset();
+                self.last_frame_instant = Instant::now();
+
+                if !focused {
+                    // Release all held keys on focus loss so character never gets stuck moving
+                    self.input.clear_all();
+                    if let Some(renderer) = &self.renderer {
+                        renderer.window.set_window_level(WindowLevel::Normal);
+                        // Drop Exclusive Fullscreen and minimize on Alt+Tab so other apps appear immediately
+                        if self.menu.settings.window_mode == WindowDisplayMode::Exclusive {
+                            renderer.window.set_fullscreen(None);
+                            renderer.window.set_minimized(true);
+                            self.restore_exclusive_on_focus = true;
+                        }
+                    }
+                } else if self.restore_exclusive_on_focus {
+                    self.restore_exclusive_on_focus = false;
+                    if self.menu.settings.window_mode == WindowDisplayMode::Exclusive
+                        && let Some(renderer) = &self.renderer
+                    {
+                        Self::apply_window_mode(
+                            &renderer.window,
+                            event_loop,
+                            self.menu.settings.window_mode,
+                            self.last_windowed_size,
+                            self.last_windowed_pos,
+                        );
+                    }
+                }
+            }
+            WindowEvent::Moved(physical_pos) => {
+                // Remember valid windowed coordinates while ignoring Win32 minimized sentinel (-32000)
+                if let Some(renderer) = &self.renderer
+                    && self.menu.settings.window_mode == WindowDisplayMode::Windowed
+                    && renderer.window.fullscreen().is_none()
+                    && renderer.window.is_minimized() != Some(true)
+                    && physical_pos.x > -10_000
+                    && physical_pos.y > -10_000
+                {
+                    self.last_windowed_pos = Some(physical_pos);
+                }
             }
             WindowEvent::Resized(physical_size) => {
                 if let Some(renderer) = &mut self.renderer {
@@ -491,6 +605,7 @@ impl ApplicationHandler for App {
 
                 // Quick F4 window display mode toggle saved immediately
                 if self.input.is_just_pressed(Key::ToggleFullscreen) {
+                    self.restore_exclusive_on_focus = false;
                     self.menu.settings.window_mode = self.menu.settings.window_mode.next();
                     self.menu.settings.save();
                     if let Some(renderer) = &self.renderer {
@@ -499,12 +614,14 @@ impl ApplicationHandler for App {
                             event_loop,
                             self.menu.settings.window_mode,
                             self.last_windowed_size,
+                            self.last_windowed_pos,
                         );
                     }
                     if let Some(game) = &mut self.game {
                         game.current_window_mode =
                             self.menu.settings.window_mode.label().to_string();
                     }
+                    self.frame_limiter.reset();
                 }
             }
             WindowEvent::RedrawRequested => self.render_frame(),
@@ -514,6 +631,15 @@ impl ApplicationHandler for App {
 
     //------------[Advance main loop step, frame pacing, and request redraw]-------------------
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        // Yield cleanly when unfocused so Alt+Tab is instant and background GPU load stays minimal
+        if !self.window_focused {
+            self.time.reset_accumulator();
+            self.frame_limiter.reset();
+            self.last_frame_instant = Instant::now();
+            std::thread::sleep(Duration::from_millis(16));
+            return;
+        }
+
         let now = Instant::now();
         let frame_duration = now.duration_since(self.last_frame_instant).as_secs_f32();
         self.last_frame_instant = now;
