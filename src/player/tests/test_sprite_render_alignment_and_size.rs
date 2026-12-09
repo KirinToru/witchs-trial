@@ -23,13 +23,20 @@ fn test_sprite_render_alignment_and_size() {
         idle_size.y
     );
 
-    // 2. Verify bottom of feet matches collider bottom across every state and facing
+    // 2. Verify bottom of feet matches collider bottom across every state, frame (including run1..run6), and facing
     let all_states = [
         (PlayerState::Idle, 0),
         (PlayerState::Idle, 1),
         (PlayerState::Walk, 0),
+        (PlayerState::Walk, 1),
         (PlayerState::Run, 0),
+        (PlayerState::Run, 1),
+        (PlayerState::Run, 2),
+        (PlayerState::Run, 3),
+        (PlayerState::Run, 4),
+        (PlayerState::Run, 5),
         (PlayerState::Push, 0),
+        (PlayerState::Push, 1),
         (PlayerState::JumpPrep, 0),
         (PlayerState::Jump, 0),
         (PlayerState::Fall, 0),

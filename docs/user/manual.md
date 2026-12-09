@@ -13,7 +13,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 
 1. **Witch Form (Default)**:
    - Balanced horizontal running speed (250 px/s) and jump height.
-   - 2x14 heterochromia sprite animation sheet scaled to `40x40` px with measured opaque alignment (`Idle` natural blink 2.40s/0.15s, `Walk` < 180 px/s, `Run` >= 180 px/s, `Push`, `JumpPrep` 0.06s without input delay, `Jump`, `Fall`, `WallSlide`, `DashFreeze` `dash1`, and non-looping `Dash` `dash2` -> `jumpprep`).
+   - 4x10 heterochromia sprite animation sheet (`144x360` px, `36x36` px cells) scaled to `40x40` px with measured opaque alignment (`Idle` natural blink 2.40s/0.15s, `Walk` < 180 px/s, 6-frame `Run` >= 180 px/s at 0.065s/frame, `Push`, `JumpPrep` 0.06s without input delay, `Jump`, `Fall`, `WallSlide`, `DashFreeze` `dash1`, and non-looping `Dash` `dash2` -> `jumpprep`).
    - Air dash burst with 60 ms freeze impact and velocity taper.
    - Wall sliding with speed clamping on vertical surfaces.
    - Strict 1 wall-jump limit against the same wall surface until resetting on solid ground.

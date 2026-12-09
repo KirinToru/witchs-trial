@@ -54,7 +54,7 @@ impl Player {
                 self.anim_timer = 0.0;
                 break;
             }
-            let (_, current_frame_duration) = self.state.frame_params(self.anim_frame);
+            let (_, _, current_frame_duration) = self.state.frame_params(self.anim_frame);
             if self.anim_timer < current_frame_duration {
                 break;
             }

@@ -3,54 +3,51 @@ use crate::engine::WgpuRenderer;
 use super::{Player, PlayerState};
 
 const SPRITE_CELL_SIZE: f32 = 36.0;
+const SPRITE_SHEET_COLS: f32 = 4.0;
+const SPRITE_SHEET_ROWS: f32 = 10.0;
 pub const PLAYER_SPRITE_RENDER_SIZE: f32 = 40.0;
 
-// Measured opaque pixel bounds (min_x, max_x, max_y) inside each 36x36 cell of spritesheet.png
-// Columns: 0 = facing right (blue eye), 1 = facing left (red eye); row 1 col 1 mirrors col 0.
-const CELL_BOUNDS: [[(u8, u8, u8); 2]; 14] = [
-    [(6, 22, 35), (10, 26, 35)],   // row 0: idle1
-    [(6, 23, 35), (12, 29, 35)],   // row 1: idle2 (col 1 mirrored from col 0: 35-23..35-6)
-    [(5, 31, 35), (5, 31, 35)],    // row 2: run1
-    [(5, 29, 35), (7, 31, 35)],    // row 3: run2
-    [(6, 22, 35), (8, 25, 35)],    // row 4: walk1
-    [(6, 22, 35), (8, 24, 35)],    // row 5: walk2
-    [(7, 27, 35), (7, 27, 35)],    // row 6: jumpprep
-    [(9, 27, 32), (9, 27, 32)],    // row 7: jump1
-    [(9, 29, 33), (9, 29, 33)],    // row 8: fall1
-    [(13, 35, 35), (0, 22, 35)],   // row 9: push1
-    [(13, 35, 35), (0, 22, 35)],   // row 10: push2
-    [(17, 35, 34), (0, 18, 34)],   // row 11: wallslide1
-    [(3, 31, 35), (4, 32, 35)],    // row 12: dash1
-    [(0, 35, 35), (0, 35, 35)],    // row 13: dash2
+// Measured opaque pixel bounds (min_x, max_x, max_y) inside each 36x36 cell of 4x10 spritesheet.png.
+// Cols 0/1 = right/left movement (idle/walk/run); cols 2/3 = right/left actions (jump/fall/dash/wall/push).
+// Row 1 col 1 is empty in the PNG and mirrors row 1 col 0 horizontally (35-23..35-6 = 12..29).
+const CELL_BOUNDS: [[(u8, u8, u8); 4]; 10] = [
+    [(6, 22, 35), (10, 26, 35), (7, 27, 35), (7, 27, 35)],   // row 0: idle1 | jumpprep
+    [(6, 23, 35), (12, 29, 35), (9, 27, 32), (9, 27, 32)],   // row 1: idle2 | jump
+    [(6, 22, 35), (8, 25, 35), (9, 29, 33), (9, 29, 33)],    // row 2: walk1 | fall
+    [(6, 22, 35), (8, 24, 35), (3, 31, 35), (4, 32, 35)],    // row 3: walk2 | dash1
+    [(9, 32, 35), (6, 29, 35), (0, 35, 35), (0, 35, 35)],    // row 4: run1  | dash2
+    [(6, 31, 35), (5, 30, 35), (17, 35, 34), (0, 18, 34)],   // row 5: run2  | wallslide
+    [(6, 29, 35), (7, 30, 35), (13, 35, 35), (0, 22, 35)],   // row 6: run3  | push1
+    [(9, 30, 35), (7, 28, 35), (13, 35, 35), (0, 22, 35)],   // row 7: run4  | push2
+    [(5, 30, 35), (6, 31, 35), (0, 35, 35), (0, 35, 35)],    // row 8: run5  | empty
+    [(6, 31, 35), (6, 31, 35), (0, 35, 35), (0, 35, 35)],    // row 9: run6  | empty
 ];
 
-//------------[Compute sprite UV coordinates for 2x14 heterochromia sheet]-------------------
+//------------[Compute sprite UV coordinates for 4x10 heterochromia sheet]-------------------
 pub(crate) fn compute_sprite_uv(
     state: PlayerState,
     anim_frame: usize,
     facing: f32,
 ) -> (f32, f32, f32, f32) {
-    let (row, _) = state.frame_params(anim_frame);
-    let total_cols = 2.0;
-    let total_rows = 14.0;
+    let (col_base, row, _) = state.frame_params(anim_frame);
+    let is_left = facing < 0.0;
 
-    // Row 1 (closed eyes) only exists in col 0, so flip UV horizontally when facing left.
-    // All other rows pick col 0 (right/blue eye) or col 1 (left/red eye) without UV flip.
-    let (col, flip_uv_x) = if row == 1 {
-        (0.0, facing < 0.0)
+    // Closed-eye idle blink (col 0, row 1) has no col 1 art, so mirror col 0 UV horizontally when left.
+    // All other cells pick col_base (right/blue eye) or col_base + 1 (left/red eye) without UV flip.
+    let (col, flip_uv_x) = if col_base == 0 && row == 1 {
+        (0.0, is_left)
     } else {
-        let col = if facing < 0.0 { 1.0 } else { 0.0 };
-        (col, false)
+        ((col_base + usize::from(is_left)) as f32, false)
     };
 
-    let mut u0 = col / total_cols;
-    let mut u1 = (col + 1.0) / total_cols;
+    let mut u0 = col / SPRITE_SHEET_COLS;
+    let mut u1 = (col + 1.0) / SPRITE_SHEET_COLS;
     if flip_uv_x {
         std::mem::swap(&mut u0, &mut u1);
     }
 
-    let v0 = row as f32 / total_rows;
-    let v1 = (row as f32 + 1.0) / total_rows;
+    let v0 = row as f32 / SPRITE_SHEET_ROWS;
+    let v1 = (row as f32 + 1.0) / SPRITE_SHEET_ROWS;
 
     (u0, u1, v0, v1)
 }
@@ -61,8 +58,8 @@ pub(crate) fn cell_opaque_bounds(
     anim_frame: usize,
     facing: f32,
 ) -> (f32, f32, f32) {
-    let (row, _) = state.frame_params(anim_frame);
-    let col = if facing < 0.0 { 1 } else { 0 };
+    let (col_base, row, _) = state.frame_params(anim_frame);
+    let col = col_base + usize::from(facing < 0.0);
     let (min_x, max_x, max_y) = CELL_BOUNDS[row][col];
     (min_x as f32, (max_x + 1) as f32, (max_y + 1) as f32)
 }

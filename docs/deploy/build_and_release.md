@@ -22,7 +22,7 @@ cargo build --release
 cargo run --release
 ```
 
-The resulting binary will be placed in `target/release/witchs-trial` (or `witchs-trial.exe` on Windows). All `assets/` (3 TMX maps: `demo.tmx`, `test_func.tmx`, `test_tilesets.tmx`; tilesets; `2x14` character spritesheet; optional `assets/ui/note_paper.png`; 2 looping music tracks; and 12 `.wav` SFX files backing 14 `SfxEvent` cues) are embedded directly into the executable via `include_dir`, with `build.rs` (`cargo:rerun-if-changed=assets`) ensuring edits re-trigger embedding on rebuild. The binary runs standalone without requiring an external `assets/` folder next to it (local disk files still take priority if present), and configuration is saved to `settings.cfg` beside the executable.
+The resulting binary will be placed in `target/release/witchs-trial` (or `witchs-trial.exe` on Windows). All `assets/` (3 TMX maps: `demo.tmx`, `test_func.tmx`, `test_tilesets.tmx`; tilesets; `4x10` character spritesheet; optional `assets/ui/note_paper.png`; 2 looping music tracks; and 12 `.wav` SFX files backing 14 `SfxEvent` cues) are embedded directly into the executable via `include_dir`, with `build.rs` (`cargo:rerun-if-changed=assets`) ensuring edits re-trigger embedding on rebuild. The binary runs standalone without requiring an external `assets/` folder next to it (local disk files still take priority if present), and configuration is saved to `settings.cfg` beside the executable.
 
 ## Automated GitHub Releases
 

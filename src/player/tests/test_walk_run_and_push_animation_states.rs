@@ -37,8 +37,10 @@ fn test_walk_run_and_push_animation_states() {
     run_input.on_key_event(PhysicalKey::Code(KeyCode::KeyD), ElementState::Pressed);
 
     let mut saw_walk = false;
-    let mut saw_run = false;
-    for _ in 0..20 {
+    let mut saw_run_frames = [false; 6];
+    let mut wrapped_to_zero = false;
+    let mut prev_run_frame = None;
+    for _ in 0..45 {
         player.update(
             dt,
             &run_input,
@@ -56,12 +58,20 @@ fn test_walk_run_and_push_animation_states() {
             saw_walk = true;
         } else if player.vel.x.abs() >= RUN_ANIM_SPEED_THRESHOLD {
             assert_eq!(player.state, PlayerState::Run);
-            saw_run = true;
+            saw_run_frames[player.anim_frame] = true;
+            if prev_run_frame == Some(5) && player.anim_frame == 0 {
+                wrapped_to_zero = true;
+            }
+            prev_run_frame = Some(player.anim_frame);
         }
         run_input.clear_frame_edges();
     }
     assert!(saw_walk, "player never entered Walk below threshold");
-    assert!(saw_run, "player never entered Run at or above threshold");
+    assert!(
+        saw_run_frames.iter().all(|&seen| seen),
+        "player did not cycle through all 6 Run frames (run1..run6): {saw_run_frames:?}"
+    );
+    assert!(wrapped_to_zero, "6-frame Run cycle did not wrap cleanly from frame 5 back to 0");
 
     // Part 2: Verify Push state when pushing a crate in both Witch and Beast forms
     for form in [PlayerForm::Witch, PlayerForm::Beast] {
