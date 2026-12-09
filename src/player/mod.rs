@@ -1,7 +1,7 @@
 //! Player entity state, physics constants, and high-level update orchestration.
 
 use glam::Vec2;
-use crate::engine::{InputState, Key, SfxEvent, Texture, WgpuRenderer};
+use crate::engine::{InputState, Key, SfxEvent, WgpuRenderer};
 use crate::map::InteractiveTile;
 use crate::physics::{AABB, PushableBox};
 
@@ -11,9 +11,11 @@ pub mod crate_collision;
 pub mod kinematics;
 pub mod movement;
 pub mod render;
+pub mod sprites;
 pub mod state;
 
 pub use kinematics::move_towards;
+pub use sprites::{AnimTimings, PlayerSpriteSet};
 pub use state::PlayerState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +40,7 @@ pub const ICE_FRICTION: f32 = 250.0;
 // Animation transition thresholds and timers
 pub const RUN_ANIM_SPEED_THRESHOLD: f32 = 180.0;
 pub const JUMP_PREP_DURATION: f32 = 0.06;
+pub const DASH_FREEZE_DURATION: f32 = 0.15;
 
 pub struct Player {
     pub pos: Vec2,
@@ -82,7 +85,8 @@ pub struct Player {
     pub is_pushing_crate: bool,
     pub(crate) anim_timer: f32,
     pub(crate) anim_frame: usize,
-    pub spritesheet: Option<Texture>,
+    pub sprites: Option<PlayerSpriteSet>,
+    pub default_timings: AnimTimings,
 }
 
 impl Player {
@@ -131,20 +135,15 @@ impl Player {
             is_pushing_crate: false,
             anim_timer: 0.0,
             anim_frame: 0,
-            spritesheet: None,
+            sprites: None,
+            default_timings: AnimTimings::default(),
         }
     }
 
-    //------------[Create player entity with loaded spritesheet texture]-------------------
+    //------------[Create player entity with loaded animation strips and anim.cfg timings]-------------------
     pub fn new(spawn_pos: Vec2, renderer: &WgpuRenderer) -> Result<Self, String> {
         let mut player = Self::new_headless(spawn_pos);
-        let spritesheet = Texture::from_file(
-            &renderer.device,
-            &renderer.queue,
-            "assets/player/spritesheet.png",
-            &renderer.texture_bind_group_layout,
-        )?;
-        player.spritesheet = Some(spritesheet);
+        player.sprites = Some(PlayerSpriteSet::load(renderer)?);
         Ok(player)
     }
 

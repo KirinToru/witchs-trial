@@ -37,3 +37,4 @@ mod test_jump_prep_ground_vs_wall_jump;
 mod test_spritesheet_uv_heterochromia_and_idle_blink;
 mod test_sprite_render_alignment_and_size;
 mod test_checkpoint_saves_beast_form;
+mod test_anim_cfg_parsing_and_strip_auto_frames;

@@ -5,9 +5,9 @@ use crate::engine::{InputState, Key, SfxEvent};
 use crate::map::{InteractiveKind, InteractiveTile};
 use crate::physics::AABB;
 use super::{
-    BEAST_DASH_DURATION_MULT, BEAST_DASH_SPEED_MULT, BEAST_JUMP_MULT, BEAST_SPEED_MULT, ICE_ACCEL,
-    ICE_FRICTION, ICE_SPEED_MULT, JUMP_PREP_DURATION, Player, PlayerForm, PlayerState,
-    move_towards,
+    BEAST_DASH_DURATION_MULT, BEAST_DASH_SPEED_MULT, BEAST_JUMP_MULT, BEAST_SPEED_MULT,
+    DASH_FREEZE_DURATION, ICE_ACCEL, ICE_FRICTION, ICE_SPEED_MULT, JUMP_PREP_DURATION, Player,
+    PlayerForm, PlayerState, move_towards,
 };
 
 impl Player {
@@ -178,7 +178,8 @@ impl Player {
 
             self.dash_dir = requested_dir.signum();
             self.facing = self.dash_dir;
-            self.dash_freeze_timer = 0.06; // 60 ms freeze impact
+            // Hold player mid-air for 150 ms so the 2-frame dash1 -> dash2 freeze animation reads clearly
+            self.dash_freeze_timer = DASH_FREEZE_DURATION;
             self.jump_prep_timer = 0.0;
             self.vel = Vec2::ZERO;
             self.can_dash = false;
@@ -190,7 +191,7 @@ impl Player {
         }
     }
 
-    //------------[Advance dash freeze timer and launch dash when freeze ends]-------------------
+    //------------[Advance dash freeze timer, play freeze frames, and launch dash when freeze ends]-------------------
     pub(super) fn step_dash_freeze(&mut self, dt: f32, prev_state: PlayerState) -> bool {
         if self.dash_freeze_timer <= 0.0 {
             return false;
@@ -211,6 +212,8 @@ impl Player {
             self.state = PlayerState::Dash;
             false
         } else {
+            // Advance non-looping DashFreeze frames (dash1 -> dash2) while frozen in mid-air
+            self.advance_animation_frames(dt);
             true
         }
     }

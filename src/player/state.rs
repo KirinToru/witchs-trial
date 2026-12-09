@@ -1,69 +1,94 @@
-// Visual animation states mapped to the 4x10 player spritesheet
+// Visual animation states mapped to per-animation PNG strips in assets/player/<form>/
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
 pub enum PlayerState {
-    Idle,
-    Walk,
-    Run,
-    Push,
-    JumpPrep,
-    Jump,
-    Fall,
-    WallSlide,
-    DashFreeze,
-    Dash,
+    Idle = 0,
+    Walk = 1,
+    Run = 2,
+    Push = 3,
+    JumpPrep = 4,
+    Jump = 5,
+    Fall = 6,
+    WallSlide = 7,
+    DashFreeze = 8,
+    Dash = 9,
+}
+
+// Distinct animation strip files loaded for each character form (Dash reuses JumpPrep)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(usize)]
+pub enum AnimStripId {
+    Idle = 0,
+    Walk = 1,
+    Run = 2,
+    JumpPrep = 3,
+    Jump = 4,
+    Fall = 5,
+    Dash = 6,
+    WallSlide = 7,
+    Push = 8,
+}
+
+impl AnimStripId {
+    pub const COUNT: usize = 9;
+
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Idle,
+        Self::Walk,
+        Self::Run,
+        Self::JumpPrep,
+        Self::Jump,
+        Self::Fall,
+        Self::Dash,
+        Self::WallSlide,
+        Self::Push,
+    ];
+
+    //------------[Get PNG filename for animation strip]-------------------
+    pub fn file_name(self) -> &'static str {
+        match self {
+            Self::Idle => "idle.png",
+            Self::Walk => "walk.png",
+            Self::Run => "run.png",
+            Self::JumpPrep => "crouch.png",
+            Self::Jump => "jump.png",
+            Self::Fall => "fall.png",
+            Self::Dash => "dash.png",
+            Self::WallSlide => "slide.png",
+            Self::Push => "push.png",
+        }
+    }
 }
 
 impl PlayerState {
+    pub const COUNT: usize = 10;
+
     //------------[Check whether animation state loops continuously]-------------------
     pub fn loops(self) -> bool {
-        !matches!(self, Self::Dash)
+        !matches!(self, Self::JumpPrep | Self::DashFreeze | Self::Dash)
     }
 
-    //------------[Get animation frame count for state]-------------------
-    pub fn frame_count(self) -> usize {
+    //------------[Map player state to its animation strip asset]-------------------
+    pub fn strip_id(self) -> AnimStripId {
         match self {
-            Self::Run => 6,
-            Self::Idle | Self::Walk | Self::Push | Self::Dash => 2,
-            Self::JumpPrep | Self::Jump | Self::Fall | Self::WallSlide | Self::DashFreeze => 1,
+            Self::Idle => AnimStripId::Idle,
+            Self::Walk => AnimStripId::Walk,
+            Self::Run => AnimStripId::Run,
+            Self::Push => AnimStripId::Push,
+            Self::JumpPrep | Self::Dash => AnimStripId::JumpPrep,
+            Self::Jump => AnimStripId::Jump,
+            Self::Fall => AnimStripId::Fall,
+            Self::WallSlide => AnimStripId::WallSlide,
+            Self::DashFreeze => AnimStripId::Dash,
         }
     }
 
-    //------------[Get spritesheet column-pair base, row, and duration for current frame]-------------------
-    pub fn frame_params(self, anim_frame: usize) -> (usize, usize, f32) {
-        let count = self.frame_count();
-        let idx = if self.loops() {
-            anim_frame % count
-        } else {
-            anim_frame.min(count - 1)
-        };
-        // Col pair 0 (cols 0/1) holds idle/walk/run; col pair 2 (cols 2/3) holds actions
+    //------------[Get default frame count when running headless without GPU strips]-------------------
+    pub fn default_frame_count(self) -> usize {
         match self {
-            // Asymmetric blink timing: open eyes for 2.40s, closed for 0.15s
-            Self::Idle => {
-                if idx == 0 {
-                    (0, 0, 2.40)
-                } else {
-                    (0, 1, 0.15)
-                }
-            }
-            Self::Walk => (0, 2 + idx, 0.11),
-            // 6-frame run cycle (rows 4..=9): 0.065s per frame (~0.39s full cycle)
-            Self::Run => (0, 4 + idx, 0.065),
-            Self::JumpPrep => (2, 0, 0.06),
-            Self::Jump => (2, 1, 0.11),
-            Self::Fall => (2, 2, 0.11),
-            // DashFreeze shows dash1, then Dash plays dash2 once and holds jumpprep
-            Self::DashFreeze => (2, 3, 0.06),
-            Self::Dash => {
-                if idx == 0 {
-                    (2, 4, 0.045)
-                } else {
-                    (2, 0, 1.0)
-                }
-            }
-            Self::WallSlide => (2, 5, 0.15),
-            Self::Push => (2, 6 + idx, 0.12),
+            Self::Run => 6,
+            Self::Idle | Self::Walk | Self::Push | Self::DashFreeze => 2,
+            Self::JumpPrep | Self::Jump | Self::Fall | Self::WallSlide | Self::Dash => 1,
         }
     }
 }
-

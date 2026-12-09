@@ -36,11 +36,14 @@ fn test_walk_run_and_push_animation_states() {
     let mut run_input = InputState::new();
     run_input.on_key_event(PhysicalKey::Code(KeyCode::KeyD), ElementState::Pressed);
 
+    // Verify default Run timing matches anim.cfg (0.048s per frame)
+    assert!((player.default_timings.frame_duration(PlayerState::Run, 0) - 0.048).abs() < 1e-6);
+
     let mut saw_walk = false;
     let mut saw_run_frames = [false; 6];
     let mut wrapped_to_zero = false;
     let mut prev_run_frame = None;
-    for _ in 0..45 {
+    for _ in 0..35 {
         player.update(
             dt,
             &run_input,
