@@ -136,6 +136,7 @@ impl Player {
                 InteractiveKind::SpawnPoint => {
                     self.checkpoint_pos = item.pos;
                     self.checkpoint_form = self.form;
+                    self.checkpoint_just_saved = true;
                 }
                 InteractiveKind::Checkpoint => {
                     // Save position and current form (Witch or Beast) and chime when either changes
@@ -148,6 +149,7 @@ impl Player {
                     self.checkpoint_pos = item.pos;
                     self.checkpoint_form = self.form;
                     item.activated = true;
+                    self.checkpoint_just_saved = true;
                 }
                 InteractiveKind::LevelExit => {
                     item.activated = true;

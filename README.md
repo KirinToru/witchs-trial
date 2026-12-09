@@ -16,8 +16,8 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 - Retro post-processing shaders (`Shader: PSX / CRT / OFF` in Settings): classic PlayStation 1 (PSX) 15-bit RGB555 quantization with 4x4 Bayer dithering and soft scanlines, an aggressive CRT mode with gentle screen curvature, RGB chromatic aberration, strong scanlines, vertical phosphor mask, 12-bit dithering, and deeper vignette, or OFF for crisp raw pixel art with zero extra pass overhead.
 - Sub-stepped discrete AABB collision detection and merged horizontal collider generation to prevent ghost vertex snagging.
 - Custom rendering pipeline built on `wgpu`, supporting Vulkan, DirectX 12, Metal, and OpenGL.
-- Disk-and-embedded audio subsystem powered by `rodio 0.23.0` (`wav`/`vorbis`), supporting looping menu/level music via `Decoder::new_looped` with pause control, 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), independent `Music Volume` / `SFX Volume` sliders (0-100%), and silent headless fallback.
-- Interactive in-world notes (`NoteObject`) parsed from Tiled `<objectgroup>` layers and checkpoints: `[W]` prompts appear above nearby notes and checkpoints; pressing `W` opens notes while cleanly pausing simulation (supporting optional `assets/ui/note_paper.png` override) or saves the checkpoint position and active Witch/Beast form across respawns.
+- Disk-and-embedded audio subsystem powered by `rodio 0.23.0` (`wav`/`vorbis`), supporting looping menu/level music via `Decoder::new_looped` with exact-position pause/resume, 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), independent `Music Volume` / `SFX Volume` sliders (0-100%), and silent headless fallback.
+- Interactive in-world notes (`NoteObject`) parsed from Tiled `<objectgroup>` layers and checkpoints: `[W]` prompts appear above nearby notes and checkpoints; pressing `W` opens notes while cleanly pausing simulation (supporting optional `assets/ui/note_paper.png` override) or saves the checkpoint position, active Witch/Beast form, and world snapshot (collected Moons and pushable crate states) across respawns.
 - Standalone single-executable distribution via `include_dir`: all `assets/` are compiled directly into the binary with optional local disk override support and `settings.cfg` stored alongside the executable.
 - Fixed-timestep physics simulation with configurable tick rates (30 Hz to 300 Hz) and sub-frame interpolation, alongside dynamic timestep mode.
 - Full keyboard navigation across Main, Map Select, Settings, Pause, and Level Complete screens.
@@ -33,7 +33,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 | `W` | Interact with checkpoints, open/close notes, and navigate up in menus |
 | `Up` | Navigate up in menus |
 | `Enter` | Confirm menu selection / Close open note |
-| `R` | Respawn / Hold to restart level |
+| `R` | Hold to restart level from beginning |
 | `F3` | Toggle Diagnostic HUD, collider overlays, and hidden `ts_main` functional tiles |
 | `F4` | Quick cycle window mode (Windowed, Borderless, Exclusive) |
 | `Esc` | Pause / Close open note / Back to menu |
@@ -43,7 +43,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 The project enforces strict code quality and unit test coverage adhering to the 1-test-per-file standard:
 
 ```bash
-# Run all 72 unit tests (engine: 5, game: 1, map: 9, menu: 13, physics: 5, player: 39)
+# Run all 79 unit tests (engine: 9, game: 3, map: 10, menu: 13, physics: 5, player: 39)
 cargo test
 
 # Run strict linter checks

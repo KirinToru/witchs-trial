@@ -220,12 +220,43 @@ pub struct TmxMap {
     pub interactives: Vec<InteractiveTile>,
     pub notes: Vec<NoteObject>,
     pub lights: Vec<PointLight>,
-    pub bricks_texture: Texture,
-    pub prototype_texture: Texture,
-    pub main_texture: Texture,
+    pub bricks_texture: Option<Texture>,
+    pub prototype_texture: Option<Texture>,
+    pub main_texture: Option<Texture>,
 }
 
 impl TmxMap {
+    //------------[Create minimal headless map for unit tests without GPU textures]-------------------
+    #[cfg(test)]
+    pub(crate) fn new_headless(
+        width: u32,
+        height: u32,
+        tile_size: f32,
+        initial_spawn_pos: Vec2,
+        solid_colliders: Vec<AABB>,
+        crate_spawns: Vec<Vec2>,
+        interactives: Vec<InteractiveTile>,
+    ) -> Self {
+        Self {
+            width,
+            height,
+            tile_size,
+            initial_spawn_pos,
+            visuals: Vec::new(),
+            solid_colliders,
+            one_way_platforms: Vec::new(),
+            ice_colliders: Vec::new(),
+            void_colliders: Vec::new(),
+            spike_colliders: Vec::new(),
+            crate_spawns,
+            interactives,
+            notes: Vec::new(),
+            lights: Vec::new(),
+            bricks_texture: None,
+            prototype_texture: None,
+            main_texture: None,
+        }
+    }
     //------------[Load TMX map from disk override or embedded bundle]-------------------
     pub fn load_from_file<P: AsRef<Path>>(
         path: P,
@@ -323,18 +354,18 @@ impl TmxMap {
             interactives: builder.interactives,
             notes,
             lights,
-            bricks_texture,
-            prototype_texture,
-            main_texture,
+            bricks_texture: Some(bricks_texture),
+            prototype_texture: Some(prototype_texture),
+            main_texture: Some(main_texture),
         })
     }
 
     //------------[Resolve texture reference for tileset kind]-------------------
-    fn tileset_texture(&self, kind: TilesetKind) -> &Texture {
+    fn tileset_texture(&self, kind: TilesetKind) -> Option<&Texture> {
         match kind {
-            TilesetKind::Bricks => &self.bricks_texture,
-            TilesetKind::Prototype => &self.prototype_texture,
-            TilesetKind::Main => &self.main_texture,
+            TilesetKind::Bricks => self.bricks_texture.as_ref(),
+            TilesetKind::Prototype => self.prototype_texture.as_ref(),
+            TilesetKind::Main => self.main_texture.as_ref(),
         }
     }
 
@@ -356,8 +387,9 @@ impl TmxMap {
             if tile.tileset == TilesetKind::Main && !show_debug_tiles {
                 continue;
             }
-            if view_box.overlaps(&AABB::from_pos_size(tile.pos, tile_vec)) {
-                let tex = self.tileset_texture(tile.tileset);
+            if view_box.overlaps(&AABB::from_pos_size(tile.pos, tile_vec))
+                && let Some(tex) = self.tileset_texture(tile.tileset)
+            {
                 let tint = if tile.tileset == TilesetKind::Main {
                     [1.0, 1.0, 1.0, 0.85]
                 } else {
@@ -385,8 +417,9 @@ impl TmxMap {
             if visual.tileset == TilesetKind::Main && !show_debug_tiles {
                 continue;
             }
-            if view_box.overlaps(&AABB::from_pos_size(note.pos, note.size)) {
-                let tex = self.tileset_texture(visual.tileset);
+            if view_box.overlaps(&AABB::from_pos_size(note.pos, note.size))
+                && let Some(tex) = self.tileset_texture(visual.tileset)
+            {
                 renderer.draw_texture_rect_rotated(
                     note.pos,
                     note.size,
@@ -402,23 +435,25 @@ impl TmxMap {
         }
 
         // Render unactivated Moon collectible items directly from ts_main (hidden once picked up)
-        let (moon_u0, moon_u1, moon_v0, moon_v1) = calc_tile_uv(1, 8.0, 8.0);
-        for item in &self.interactives {
-            if item.kind == InteractiveKind::Moon
-                && !item.activated
-                && view_box.overlaps(&AABB::from_pos_size(item.pos, item.size))
-            {
-                renderer.draw_texture_rect_rotated(
-                    item.pos,
-                    item.size,
-                    0.0,
-                    Vec2::ONE,
-                    Vec2::new(moon_u0, moon_v0),
-                    Vec2::new(moon_u1, moon_v1),
-                    self.main_texture.id,
-                    &self.main_texture.bind_group,
-                    [1.0, 1.0, 1.0, 1.0],
-                );
+        if let Some(main_texture) = &self.main_texture {
+            let (moon_u0, moon_u1, moon_v0, moon_v1) = calc_tile_uv(1, 8.0, 8.0);
+            for item in &self.interactives {
+                if item.kind == InteractiveKind::Moon
+                    && !item.activated
+                    && view_box.overlaps(&AABB::from_pos_size(item.pos, item.size))
+                {
+                    renderer.draw_texture_rect_rotated(
+                        item.pos,
+                        item.size,
+                        0.0,
+                        Vec2::ONE,
+                        Vec2::new(moon_u0, moon_v0),
+                        Vec2::new(moon_u1, moon_v1),
+                        main_texture.id,
+                        &main_texture.bind_group,
+                        [1.0, 1.0, 1.0, 1.0],
+                    );
+                }
             }
         }
     }

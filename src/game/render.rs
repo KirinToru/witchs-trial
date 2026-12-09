@@ -67,17 +67,19 @@ impl Game {
         renderer.set_world_lights(true, interp_camera, self.viewport_size, &lights);
 
         // Background tiled seamlessly across the 512x288 viewport
-        let bg_tile_size = 64.0;
-        let uv_max = self.viewport_size / bg_tile_size;
-        renderer.draw_texture_rect(
-            interp_camera,
-            self.viewport_size,
-            Vec2::ZERO,
-            uv_max,
-            self.bg_texture.id,
-            &self.bg_texture.bind_group,
-            [0.85, 0.85, 0.95, 1.0],
-        );
+        if let Some(bg_texture) = &self.bg_texture {
+            let bg_tile_size = 64.0;
+            let uv_max = self.viewport_size / bg_tile_size;
+            renderer.draw_texture_rect(
+                interp_camera,
+                self.viewport_size,
+                Vec2::ZERO,
+                uv_max,
+                bg_texture.id,
+                &bg_texture.bind_group,
+                [0.85, 0.85, 0.95, 1.0],
+            );
+        }
 
         // Map geometry (technical ts_main tiles hidden unless F3 debug is enabled)
         self.map

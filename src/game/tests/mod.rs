@@ -1,1 +1,3 @@
 mod test_camera_viewport_clamping;
+mod test_hold_r_full_restart_vs_death_respawn;
+mod test_checkpoint_world_snapshot_moon_and_crates;

@@ -20,7 +20,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
    - Bunny hop momentum preservation when timing jumps upon landing.
 
 2. **The Beast Form**:
-   - Activated upon touching the Moon collectible item (rendered from `ts_main` tile 1; disappears immediately on pickup and reappears on respawn/restart).
+   - Activated upon touching the Moon collectible item (rendered from `ts_main` tile 1; disappears immediately on pickup, stays collected across checkpoint respawns if saved at a checkpoint, and reappears on full level restart).
    - Augmented movement and jump capabilities (+40% horizontal speed, +25% jump velocity impulse, +35% dash speed to 810 px/s, and +50% dash duration to 0.30s).
    - Wall sticking allows gripping walls indefinitely.
    - Spike immunity buffer: on spike contact, rather than dying, reverts to Witch form with 2.0s invulnerability (i-frames) and knockback impulse.
@@ -37,7 +37,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 
 5. **Interactive Notes (`NoteObject`) & Checkpoints**:
    - Readable instructional panels placed in Tiled `<objectgroup>` layers.
-   - Standing near a note or checkpoint displays a `[W]` world prompt above it; pressing `W` near a note opens the centered note panel and pauses simulation timers cleanly, while pressing `W` near a checkpoint sets the respawn point and saves the current form (Witch or The Beast) for subsequent respawns.
+   - Standing near a note or checkpoint displays a `[W]` world prompt above it; pressing `W` near a note opens the centered note panel and pauses simulation timers cleanly, while pressing `W` near a checkpoint sets the respawn point and saves the current form (Witch or The Beast) along with the current map world snapshot (collected Moons and pushable crate states) for subsequent respawns.
    - Press `W`, `Space`, `Enter`, or `Esc` to close the panel and resume play.
    - Renders with optional `assets/ui/note_paper.png` if provided, or falls back to a dark translucent panel matching the Pause screen.
 
@@ -52,7 +52,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 | `W` | Interact with checkpoints, open/close notes, and navigate up in menus |
 | `Up` | Navigate up in menus |
 | `Enter` | Confirm menu selection / Close open note |
-| `R` | Respawn / Hold to restart level |
+| `R` | Hold to restart level from beginning |
 | `F3` | Toggle Diagnostic HUD, collider overlays, and hidden `ts_main` functional tiles |
 | `F4` | Quick cycle window mode (Windowed, Borderless, Exclusive) |
 | `Esc` | Pause / Close open note / Back to menu |
@@ -68,7 +68,7 @@ The in-game Settings menu allows adjusting:
 - **Timestep Mode**: Dynamic or fixed tick rates (30 Hz to 300 Hz) with sub-frame interpolation.
 - **Auto Bunny Hop**: Automatically buffers continuous jumps when holding Space.
 - **Shader**: Cycles between `PSX` (classic 15-bit RGB555 color quantization, 4x4 Bayer dithering, soft scanlines, subtle vignette), `CRT` (aggressive retro CRT with gentle screen curvature, RGB chromatic aberration, strong scanlines, vertical RGB phosphor mask, 12-bit dithering, contrast lift, and deeper vignette), and `OFF` (raw pixel art with zero post-processing pass overhead).
-- **Music Volume**: Adjusts background music volume from 0% to 100% in 10% increments (default 70%; pauses automatically during Pause).
+- **Music Volume**: Adjusts background music volume from 0% to 100% in 10% increments (default 70%; pauses during Pause and resumes from the exact paused position).
 - **SFX Volume**: Adjusts gameplay and menu sound effect volume from 0% to 100% in 10% increments (default 80%).
 - **Graphics Backend**: Auto, Vulkan, DirectX 12, Metal, OpenGL (applies on game restart).
 

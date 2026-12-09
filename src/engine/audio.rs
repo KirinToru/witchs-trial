@@ -185,19 +185,50 @@ impl AudioSystem {
         }
     }
 
-    //------------[Start looping music track if not already active]-------------------
+    //------------[Create silent headless audio system for unit tests]-------------------
+    #[cfg(test)]
+    pub fn new_headless() -> Self {
+        Self {
+            sink: None,
+            music_player: None,
+            sfx_cache: HashMap::new(),
+            last_sfx_played: HashMap::new(),
+            current_track: None,
+            music_paused: false,
+            music_volume: 0.7,
+            sfx_volume: 0.8,
+        }
+    }
+
+    //------------[Return currently loaded music track if any]-------------------
+    pub fn current_track(&self) -> Option<MusicTrack> {
+        self.current_track
+    }
+
+    //------------[Return whether music playback is currently paused]-------------------
+    #[cfg(test)]
+    pub fn is_music_paused(&self) -> bool {
+        self.music_paused
+    }
+
+    //------------[Start looping music track or resume it in place if already active]-------------------
     pub fn play_music(&mut self, track: MusicTrack) {
+        // Keep the existing stream untouched when the same track is active; only resume if paused
         if self.current_track == Some(track) {
+            if self.music_paused {
+                self.set_music_paused(false);
+            }
             return;
         }
 
-        // Stop any active previous track cleanly
+        // Stop any active previous track cleanly before loading the new one
         if let Some(old_player) = self.music_player.take() {
             old_player.stop();
         }
 
-        // Remember requested track right away so missing or broken files never spam disk or logs every frame
+        // Remember requested track right away and start newly switched tracks unpaused
         self.current_track = Some(track);
+        self.music_paused = false;
 
         let Some(sink) = &self.sink else {
             return;
@@ -218,12 +249,9 @@ impl AudioSystem {
         // Decode as LoopedDecoder so Ogg Vorbis streams with empty initial frames still play and loop
         match Decoder::new_looped(cursor) {
             Ok(looped_decoder) => {
-                // Configure volume, pause state, and queued track before attaching to mixer
+                // Configure volume and queued track before attaching to mixer
                 let (player, queue_rx) = AudioPlayer::new();
                 player.set_volume(self.music_volume);
-                if self.music_paused {
-                    player.pause();
-                }
                 player.append(looped_decoder);
                 sink.mixer().add(queue_rx);
                 self.music_player = Some(player);
@@ -234,9 +262,13 @@ impl AudioSystem {
         }
     }
 
-    //------------[Pause or resume active music playback]-------------------
+    //------------[Pause or resume active music playback at its exact current position]-------------------
     pub fn set_music_paused(&mut self, paused: bool) {
-        if self.music_paused == paused {
+        let player_desynced = self
+            .music_player
+            .as_ref()
+            .is_some_and(|player| player.is_paused() != paused);
+        if self.music_paused == paused && !player_desynced {
             return;
         }
         self.music_paused = paused;

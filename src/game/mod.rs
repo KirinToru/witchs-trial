@@ -9,11 +9,29 @@ use crate::map::{InteractiveKind, TmxMap};
 use crate::physics::{AABB, PushableBox};
 use crate::player::{Player, PlayerForm};
 
+// Saved physics state for one pushable crate captured at a checkpoint
+#[derive(Debug, Clone)]
+pub struct CrateSnapshot {
+    pub pos: Vec2,
+    pub vel: Vec2,
+    pub grounded: bool,
+    pub on_ice: bool,
+    pub active: bool,
+}
+
+// Saved world state (interactive flags and crate states) restored on checkpoint respawn
+#[derive(Debug, Clone)]
+pub struct CheckpointWorldSnapshot {
+    pub interactive_activated: Vec<bool>,
+    pub crates: Vec<CrateSnapshot>,
+}
+
 pub struct Game {
     pub map: TmxMap,
     pub player: Player,
     pub crates: Vec<PushableBox>,
-    pub bg_texture: Texture,
+    pub checkpoint_snapshot: CheckpointWorldSnapshot,
+    pub bg_texture: Option<Texture>,
     pub camera_pos: Vec2,
     pub prev_camera_pos: Vec2,
     pub viewport_size: Vec2,
@@ -72,16 +90,18 @@ impl Game {
         )?;
         let note_paper_texture = Self::load_optional_note_texture(renderer);
 
-        let crates = map
+        let crates: Vec<PushableBox> = map
             .crate_spawns
             .iter()
             .map(|&pos| PushableBox::new(pos))
             .collect();
+        let checkpoint_snapshot = Self::build_world_snapshot(&map, &crates);
         let mut game = Self {
             map,
             player,
             crates,
-            bg_texture,
+            checkpoint_snapshot,
+            bg_texture: Some(bg_texture),
             camera_pos: Vec2::ZERO,
             prev_camera_pos: Vec2::ZERO,
             viewport_size: WORLD_VIEWPORT_SIZE,
@@ -108,6 +128,94 @@ impl Game {
         };
         game.snap_camera_to_player();
         Ok(game)
+    }
+
+    //------------[Create headless game instance for unit tests without GPU resources]-------------------
+    #[cfg(test)]
+    pub(crate) fn new_headless(map: TmxMap) -> Self {
+        let player = Player::new_headless(map.initial_spawn_pos);
+        let crates: Vec<PushableBox> = map
+            .crate_spawns
+            .iter()
+            .map(|&pos| PushableBox::new(pos))
+            .collect();
+        let checkpoint_snapshot = Self::build_world_snapshot(&map, &crates);
+        let mut game = Self {
+            map,
+            player,
+            crates,
+            checkpoint_snapshot,
+            bg_texture: None,
+            camera_pos: Vec2::ZERO,
+            prev_camera_pos: Vec2::ZERO,
+            viewport_size: WORLD_VIEWPORT_SIZE,
+            fade_alpha: 0.0,
+            debug_mode: false,
+            fps: 60,
+            frame_time_ms: 16.6,
+            frame_counter: 0,
+            fps_timer: 0.0,
+            current_window_mode: "Windowed (1280x720)".to_string(),
+            step_hz: 60.0,
+            level_time: 0.0,
+            deaths_count: 0,
+            level_finished: false,
+            active_backend_name: "Headless".to_string(),
+            timestep_mode_name: "Fixed (60 Hz)".to_string(),
+            auto_bhop: true,
+            r_hold_reset_done: false,
+            death_counted: false,
+            active_note: None,
+            nearby_note: None,
+            nearby_checkpoint: None,
+            note_paper_texture: None,
+        };
+        game.snap_camera_to_player();
+        game
+    }
+
+    //------------[Build world snapshot from current interactive flags and pushable crates]-------------------
+    fn build_world_snapshot(map: &TmxMap, crates: &[PushableBox]) -> CheckpointWorldSnapshot {
+        let interactive_activated = map.interactives.iter().map(|item| item.activated).collect();
+        let crates = crates
+            .iter()
+            .map(|krate| CrateSnapshot {
+                pos: krate.pos,
+                vel: krate.vel,
+                grounded: krate.grounded,
+                on_ice: krate.on_ice,
+                active: krate.active,
+            })
+            .collect();
+        CheckpointWorldSnapshot {
+            interactive_activated,
+            crates,
+        }
+    }
+
+    //------------[Restore map interactive flags and pushable crates from checkpoint snapshot]-------------------
+    fn restore_world_snapshot(&mut self) {
+        for (item, &was_activated) in self
+            .map
+            .interactives
+            .iter_mut()
+            .zip(self.checkpoint_snapshot.interactive_activated.iter())
+        {
+            item.activated = was_activated;
+        }
+
+        for (krate, snap) in self
+            .crates
+            .iter_mut()
+            .zip(self.checkpoint_snapshot.crates.iter())
+        {
+            krate.pos = snap.pos;
+            krate.prev_pos = snap.pos;
+            krate.vel = snap.vel;
+            krate.grounded = snap.grounded;
+            krate.on_ice = snap.on_ice;
+            krate.active = snap.active;
+        }
     }
 
     //------------[Compute current map dimensions in world pixels]-------------------
@@ -150,6 +258,8 @@ impl Game {
                 item.activated = false;
             }
         }
+        // Save fresh initial map state as the baseline checkpoint snapshot
+        self.checkpoint_snapshot = Self::build_world_snapshot(&self.map, &self.crates);
         self.snap_camera_to_player();
         self.fade_alpha = 0.0;
         self.level_time = 0.0;
@@ -178,18 +288,11 @@ impl Game {
         Ok(())
     }
 
-    //------------[Respawn player and crates at active checkpoint]-------------------
+    //------------[Respawn player and restore saved world state at active checkpoint]-------------------
     pub fn reset_level(&mut self) {
         let respawn_pos = self.player.checkpoint_pos;
         self.player.reset(respawn_pos);
-        for krate in &mut self.crates {
-            krate.reset();
-        }
-        for item in &mut self.map.interactives {
-            if item.kind == InteractiveKind::Moon {
-                item.activated = false;
-            }
-        }
+        self.restore_world_snapshot();
         self.snap_camera_to_player();
         self.death_counted = false;
         self.active_note = None;
@@ -216,19 +319,25 @@ impl Game {
         }
     }
 
-    //------------[Update blackout fade and hold-R or death respawn flow]-------------------
+    //------------[Update blackout fade for hold-R full restart and death checkpoint respawn]-------------------
     fn update_fade_and_respawn(&mut self, dt: f32, input: &InputState) {
         if input.is_pressed(Key::Reset) {
-            self.fade_alpha = (self.fade_alpha + dt * 2.5).min(1.0);
-            if self.fade_alpha >= 1.0 && !self.r_hold_reset_done {
-                self.reset_level();
-                self.r_hold_reset_done = true;
+            if !self.r_hold_reset_done {
+                self.fade_alpha = (self.fade_alpha + dt * 2.5).min(1.0);
+                if self.fade_alpha >= 1.0 {
+                    // Holding R restarts the whole level from initial spawn
+                    self.full_restart();
+                    // Hold blackout until R is released so screen fades in once cleanly
+                    self.fade_alpha = 1.0;
+                    self.r_hold_reset_done = true;
+                }
             }
         } else {
             self.r_hold_reset_done = false;
             if self.player.dead {
                 self.fade_alpha = (self.fade_alpha + dt * 4.0).min(1.0);
                 if self.fade_alpha >= 1.0 {
+                    // Dying respawns at the last active checkpoint with saved world state
                     self.reset_level();
                 }
             } else if self.fade_alpha > 0.0 {
@@ -280,7 +389,7 @@ impl Game {
             return;
         }
 
-        if !self.level_finished {
+        if !self.level_finished && !self.r_hold_reset_done {
             self.level_time += dt;
         }
 
@@ -339,6 +448,11 @@ impl Game {
                 &mut self.crates,
                 &mut self.map.interactives,
             );
+            // Save world snapshot whenever the player activates or updates a checkpoint
+            if self.player.checkpoint_just_saved {
+                self.checkpoint_snapshot = Self::build_world_snapshot(&self.map, &self.crates);
+                self.player.checkpoint_just_saved = false;
+            }
         }
 
         // Smooth camera tracking clamped to map bounds (or centered on small maps)

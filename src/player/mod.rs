@@ -55,6 +55,7 @@ pub struct Player {
     pub knockback_lock_timer: f32,
     pub checkpoint_pos: Vec2,
     pub checkpoint_form: PlayerForm,
+    pub checkpoint_just_saved: bool,
     pub walled_left: bool,
     pub walled_right: bool,
     pub last_wall_dir: Option<i8>,
@@ -103,6 +104,7 @@ impl Player {
             knockback_lock_timer: 0.0,
             checkpoint_pos: spawn_pos,
             checkpoint_form: PlayerForm::Witch,
+            checkpoint_just_saved: false,
             walled_left: false,
             walled_right: false,
             last_wall_dir: None,
@@ -158,6 +160,7 @@ impl Player {
         self.dead = false;
         // Restore form saved at the active checkpoint (Witch or Beast)
         self.form = self.checkpoint_form;
+        self.checkpoint_just_saved = false;
         self.invuln_timer = 0.0;
         self.knockback_lock_timer = 0.0;
         self.walled_left = false;
@@ -228,6 +231,9 @@ impl Player {
         if self.dead {
             return;
         }
+
+        // Reset one-tick checkpoint trigger before processing this frame's interactions
+        self.checkpoint_just_saved = false;
 
         // Store previous position before physics tick for sub-frame interpolation
         self.prev_pos = self.pos;

@@ -199,6 +199,28 @@ impl App {
                 && self.menu.settings_return_screen == MenuScreen::Pause)
     }
 
+    //------------[Keep background music track and pause state aligned with active screen]-------------------
+    fn sync_music(&mut self) {
+        match self.state {
+            AppState::Playing => {
+                // Resume level track in place when returning from pause; load only when switching tracks
+                if self.audio.current_track() == Some(MusicTrack::Level) {
+                    self.audio.set_music_paused(false);
+                } else {
+                    self.audio.play_music(MusicTrack::Level);
+                }
+            }
+            AppState::Menu => {
+                if self.is_paused_view() {
+                    // Hold level track loaded and paused at its exact playback position
+                    self.audio.set_music_paused(true);
+                } else {
+                    self.audio.play_music(MusicTrack::Menu);
+                }
+            }
+        }
+    }
+
     //------------[Synchronize active game flags and labels with menu settings]-------------------
     fn sync_game_settings(&mut self) {
         if let Some(game) = &mut self.game {
@@ -295,20 +317,9 @@ impl App {
         }
 
         // Sync background music track and pause status with active screen
-        match self.state {
-            AppState::Playing => {
-                self.audio.set_music_paused(false);
-                self.audio.play_music(MusicTrack::Level);
-            }
-            AppState::Menu => {
-                if self.is_paused_view() {
-                    self.audio.set_music_paused(true);
-                } else {
-                    self.audio.set_music_paused(false);
-                    self.audio.play_music(MusicTrack::Menu);
-                }
-                self.time.reset_accumulator();
-            }
+        self.sync_music();
+        if self.state == AppState::Menu {
+            self.time.reset_accumulator();
         }
 
         self.input.clear_frame_edges();
@@ -335,8 +346,7 @@ impl App {
             }
             self.menu.screen = MenuScreen::LevelComplete;
             self.state = AppState::Menu;
-            self.audio.set_music_paused(false);
-            self.audio.play_music(MusicTrack::Menu);
+            self.sync_music();
             self.time.reset_accumulator();
             self.input.clear_frame_edges();
             return;
@@ -346,14 +356,13 @@ impl App {
             self.state = AppState::Menu;
             self.menu.screen = MenuScreen::Pause;
             self.menu.pause_selected = 0;
-            self.audio.set_music_paused(true);
+            self.sync_music();
             self.time.reset_accumulator();
             self.input.clear_frame_edges();
             return;
         }
 
-        self.audio.set_music_paused(false);
-        self.audio.play_music(MusicTrack::Level);
+        self.sync_music();
         self.sync_game_settings();
 
         if note_open {
