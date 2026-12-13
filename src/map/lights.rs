@@ -5,8 +5,8 @@ use crate::engine::PointLight;
 use super::parser::{extract_attribute, find_next_element, find_tag_end};
 
 // Default warm torch/lamp point light values used for tile 6 and omitted custom properties
-pub const DEFAULT_LIGHT_RADIUS: f32 = 120.0;
-pub const DEFAULT_LIGHT_INTENSITY: f32 = 1.0;
+pub const DEFAULT_LIGHT_RADIUS: f32 = 148.0;
+pub const DEFAULT_LIGHT_INTENSITY: f32 = 1.4;
 pub const DEFAULT_LIGHT_COLOR: [f32; 3] = [1.0, 0.78, 0.48];
 
 //------------[Parse #RRGGBB or Tiled #AARRGGBB hex color into normalized RGB]-------------------

@@ -25,7 +25,9 @@ fn test_embedded_assets_available() {
     assert!(anim_cfg.contains("slide="));
     assert!(anim_cfg.contains("dash_freeze="));
 
-    // 3. Verify map list includes known bundled TMX files
+    // 3. Verify map list includes active bundled TMX files and excludes removed test_tilesets.tmx
     let maps = assets::list_maps();
+    assert!(maps.contains(&"demo.tmx".to_string()));
     assert!(maps.contains(&"test_func.tmx".to_string()));
+    assert!(!maps.contains(&"test_tilesets.tmx".to_string()));
 }

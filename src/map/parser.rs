@@ -1,12 +1,163 @@
-//! Core TMX XML parsing for tilesets, CSV layers, GID flags, and spawn markers.
+//! Core TMX and TSX XML parsing for dynamic tilesets, CSV layers, GID flags, and spawn markers.
 
 use glam::Vec2;
-use super::{TilesetKind, TilesetMapping};
 
 pub const FLIP_H: u64 = 0x8000_0000;
 pub const FLIP_V: u64 = 0x4000_0000;
 pub const FLIP_D: u64 = 0x2000_0000;
 pub const GID_MASK: u64 = 0x1FFF_FFFF;
+
+// Parsed grid and image metadata from an external .tsx file or embedded <tileset> block
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TsxMetadata {
+    pub image_source: String,
+    pub tile_width: u32,
+    pub tile_height: u32,
+    pub tile_count: u32,
+    pub columns: u32,
+    pub image_width: u32,
+    pub image_height: u32,
+}
+
+impl TsxMetadata {
+    //------------[Compute safe non-zero tileset grid dimensions (cols, rows)]-------------------
+    pub fn grid_dimensions(&self) -> (f32, f32) {
+        let tw = self.tile_width.max(1);
+        let th = self.tile_height.max(1);
+
+        let cols = if self.columns > 0 {
+            self.columns
+        } else if self.tile_width > 0 && self.image_width >= tw {
+            self.image_width / tw
+        } else {
+            1
+        }
+        .max(1);
+
+        let rows = if self.tile_height > 0 && self.image_height >= th {
+            self.image_height / th
+        } else if self.tile_count > 0 {
+            self.tile_count.div_ceil(cols)
+        } else {
+            1
+        }
+        .max(1);
+
+        (cols as f32, rows as f32)
+    }
+}
+
+// Data-driven tileset declaration parsed from a TMX <tileset> element
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TilesetMapping {
+    pub firstgid: u32,
+    pub source: String,
+    pub is_functional: bool,
+    pub name: String,
+    pub embedded_meta: Option<TsxMetadata>,
+}
+
+//------------[Check whether tileset source or name identifies technical ts_main tileset]-------------------
+fn is_functional_tileset(source: &str, name: &str) -> bool {
+    if name.trim().eq_ignore_ascii_case("ts_main") {
+        return true;
+    }
+    let normalized = source.replace('\\', "/");
+    let file_name = normalized.rsplit('/').next().unwrap_or("");
+    let stem = file_name
+        .strip_suffix(".tsx")
+        .or_else(|| file_name.strip_suffix(".TSX"))
+        .unwrap_or(file_name);
+    stem.eq_ignore_ascii_case("ts_main")
+}
+
+//------------[Derive readable tileset name from XML name attribute or source filename]-------------------
+pub(super) fn derive_tileset_name(source: &str, xml_name: Option<&str>) -> String {
+    if let Some(name) = xml_name.map(str::trim).filter(|s| !s.is_empty()) {
+        return name.to_string();
+    }
+    let normalized = source.replace('\\', "/");
+    let file_name = normalized.rsplit('/').next().unwrap_or("unnamed");
+    file_name
+        .strip_suffix(".tsx")
+        .or_else(|| file_name.strip_suffix(".TSX"))
+        .unwrap_or(file_name)
+        .to_string()
+}
+
+//------------[Extract name attribute strictly from opening <tileset> tag in TSX XML]-------------------
+pub(super) fn extract_tsx_tileset_name(tsx_xml: &str) -> Option<&str> {
+    let ts_start = find_next_element(tsx_xml, "tileset", 0)?;
+    let ts_end = find_tag_end(tsx_xml, ts_start)?;
+    extract_attribute(&tsx_xml[ts_start..ts_end], "name")
+}
+
+//------------[Resolve relative TMX/TSX path against base asset path into normalized assets key]-------------------
+pub fn resolve_asset_relative_path(base_file: &str, relative: &str) -> String {
+    let rel_norm = relative.trim().replace('\\', "/");
+    let rel_clean = rel_norm.trim_start_matches("./");
+
+    let mut owned: Vec<String> = Vec::new();
+    // Start from parent directory of base_file unless relative path is already rooted at assets/
+    if !rel_clean.starts_with("assets/") && !rel_clean.starts_with('/') {
+        let base_norm = base_file.trim().replace('\\', "/");
+        if let Some((parent, _)) = base_norm.rsplit_once('/') {
+            for part in parent.split('/') {
+                if !part.is_empty() && part != "." {
+                    owned.push(part.to_string());
+                }
+            }
+        }
+    }
+
+    for part in rel_clean.trim_start_matches('/').split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                owned.pop();
+            }
+            normal => owned.push(normal.to_string()),
+        }
+    }
+    owned.join("/")
+}
+
+//------------[Parse TSX tileset and image attributes into TsxMetadata]-------------------
+pub fn parse_tsx_metadata(tsx_xml: &str) -> Result<TsxMetadata, String> {
+    let ts_start = find_next_element(tsx_xml, "tileset", 0)
+        .ok_or_else(|| "Missing <tileset> element in TSX XML".to_string())?;
+    let ts_end = find_tag_end(tsx_xml, ts_start)
+        .ok_or_else(|| "Unterminated <tileset> tag in TSX XML".to_string())?;
+    let ts_tag = &tsx_xml[ts_start..ts_end];
+
+    let img_start = find_next_element(tsx_xml, "image", ts_end)
+        .ok_or_else(|| "Missing <image> element in TSX XML".to_string())?;
+    let img_end = find_tag_end(tsx_xml, img_start)
+        .ok_or_else(|| "Unterminated <image> tag in TSX XML".to_string())?;
+    let img_tag = &tsx_xml[img_start..img_end];
+
+    let image_source = extract_attribute(img_tag, "source")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Missing source attribute on <image> in TSX XML".to_string())?
+        .to_string();
+
+    let parse_u32 = |tag: &str, attr: &str| -> u32 {
+        extract_attribute(tag, attr)
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .unwrap_or(0)
+    };
+
+    Ok(TsxMetadata {
+        image_source,
+        tile_width: parse_u32(ts_tag, "tilewidth"),
+        tile_height: parse_u32(ts_tag, "tileheight"),
+        tile_count: parse_u32(ts_tag, "tilecount"),
+        columns: parse_u32(ts_tag, "columns"),
+        image_width: parse_u32(img_tag, "width"),
+        image_height: parse_u32(img_tag, "height"),
+    })
+}
 
 //------------[Compute subtile UV coordinates with safe grid guard]-------------------
 pub fn calc_tile_uv(local_id: u32, cols: f32, rows: f32) -> (f32, f32, f32, f32) {
@@ -64,76 +215,69 @@ pub fn extract_attribute<'a>(xml: &'a str, attr: &str) -> Option<&'a str> {
     None
 }
 
-//------------[Extract dynamic tileset mappings ordered by descending firstgid]-------------------
+//------------[Extract data-driven tileset declarations ordered by descending firstgid]-------------------
 pub fn extract_tileset_mappings(xml: &str) -> Vec<TilesetMapping> {
     let mut mappings = Vec::new();
     let mut cursor = 0;
-    while let Some(idx) = xml[cursor..].find("<tileset") {
-        let abs_start = cursor + idx;
-        let Some(e) = xml[abs_start..].find('>') else {
+
+    while let Some(abs_start) = find_next_element(xml, "tileset", cursor) {
+        let Some(tag_end) = find_tag_end(xml, abs_start) else {
             break;
         };
-        let tag_end = abs_start + e + 1;
         let tag = &xml[abs_start..tag_end];
-        let firstgid = extract_attribute(tag, "firstgid")
-            .and_then(|s| s.parse::<u32>().ok())
-            .unwrap_or(1);
-        let source_or_name = extract_attribute(tag, "source")
-            .or_else(|| extract_attribute(tag, "name"))
-            .unwrap_or_default()
-            .to_lowercase();
+        let self_closing = tag.trim_end_matches('>').trim_end().ends_with('/');
 
-        let (kind, cols, rows) = if source_or_name.contains("bricks") {
-            (TilesetKind::Bricks, 3.0, 2.0)
-        } else if source_or_name.contains("proto") {
-            (TilesetKind::Prototype, 8.0, 4.0)
+        let firstgid = extract_attribute(tag, "firstgid")
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .unwrap_or(1);
+        let source = extract_attribute(tag, "source")
+            .map(str::trim)
+            .unwrap_or("")
+            .to_string();
+        let xml_name = extract_attribute(tag, "name");
+        let name = derive_tileset_name(&source, xml_name);
+        let is_functional = is_functional_tileset(&source, &name);
+
+        // Parse inline <image> metadata when a tileset is embedded directly in the TMX file
+        let embedded_meta = if !self_closing {
+            if let Some(close_rel) = xml[tag_end..].find("</tileset>") {
+                let close_end = tag_end + close_rel + "</tileset>".len();
+                cursor = close_end;
+                if source.is_empty() {
+                    parse_tsx_metadata(&xml[abs_start..close_end]).ok()
+                } else {
+                    None
+                }
+            } else {
+                cursor = tag_end;
+                None
+            }
         } else {
-            (TilesetKind::Main, 8.0, 8.0)
+            cursor = tag_end;
+            None
         };
 
         mappings.push(TilesetMapping {
             firstgid,
-            kind,
-            cols,
-            rows,
-        });
-        cursor = tag_end;
-    }
-
-    if mappings.is_empty() {
-        // Fallback default mappings for minimal synthetic test maps
-        mappings.push(TilesetMapping {
-            firstgid: 1,
-            kind: TilesetKind::Bricks,
-            cols: 3.0,
-            rows: 2.0,
-        });
-        mappings.push(TilesetMapping {
-            firstgid: 7,
-            kind: TilesetKind::Prototype,
-            cols: 8.0,
-            rows: 4.0,
-        });
-        mappings.push(TilesetMapping {
-            firstgid: 39,
-            kind: TilesetKind::Main,
-            cols: 8.0,
-            rows: 8.0,
+            source,
+            is_functional,
+            name,
+            embedded_meta,
         });
     }
 
-    mappings.sort_by_key(|a| std::cmp::Reverse(a.firstgid));
+    mappings.sort_by_key(|m| std::cmp::Reverse(m.firstgid));
     mappings
 }
 
 //------------[Resolve global tile GID into tileset mapping and local ID]-------------------
+#[cfg(test)]
 pub fn resolve_tile(gid: u32, mappings: &[TilesetMapping]) -> Option<(&TilesetMapping, u32)> {
-    for mapping in mappings {
-        if gid >= mapping.firstgid {
-            return Some((mapping, gid - mapping.firstgid));
-        }
-    }
-    None
+    mappings
+        .iter()
+        .filter(|m| gid >= m.firstgid)
+        .max_by_key(|m| m.firstgid)
+        .map(|m| (m, gid - m.firstgid))
 }
 
 //------------[Extract ordered CSV tile layers from TMX XML]-------------------

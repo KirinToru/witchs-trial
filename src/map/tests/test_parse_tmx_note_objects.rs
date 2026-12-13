@@ -1,5 +1,5 @@
 use glam::Vec2;
-use crate::map::{extract_note_objects, extract_tileset_mappings, TilesetKind};
+use crate::map::{LoadedTileset, extract_note_objects};
 
 //------------[Verify TMX Note Object Parsing for Rectangles and Tile Objects]-------------------
 #[test]
@@ -23,8 +23,25 @@ fn test_parse_tmx_note_objects() {
         </objectgroup>
     </map>"#;
 
-    let mappings = extract_tileset_mappings(sample_tmx);
-    let notes = extract_note_objects(sample_tmx, 32.0, &mappings);
+    let tilesets = vec![
+        LoadedTileset {
+            firstgid: 65,
+            name: "ts_bricks".to_string(),
+            is_functional: false,
+            cols: 3.0,
+            rows: 2.0,
+            texture: None,
+        },
+        LoadedTileset {
+            firstgid: 1,
+            name: "ts_main".to_string(),
+            is_functional: true,
+            cols: 8.0,
+            rows: 8.0,
+            texture: None,
+        },
+    ];
+    let notes = extract_note_objects(sample_tmx, 32.0, &tilesets);
 
     assert_eq!(notes.len(), 2);
 
@@ -35,12 +52,13 @@ fn test_parse_tmx_note_objects() {
     assert_eq!(notes[0].text, "Line 1\nLine 2 with \"quotes\" & tips");
     assert!(notes[0].visual.is_none());
 
-    // 2. Tile Object adjusts bottom-left Y by height and preserves its resolved TileVisual
+    // 2. Tile Object adjusts bottom-left Y by height and resolves its dynamic tileset index
     assert_eq!(notes[1].pos, Vec2::new(320.0, 160.0));
     assert_eq!(notes[1].size, Vec2::new(32.0, 32.0));
     assert_eq!(notes[1].title, "");
     assert_eq!(notes[1].text, "Watch out!\nSpikes ahead.");
     let visual = notes[1].visual.as_ref().expect("Tile Object should produce a visual");
     assert_eq!(visual.pos, Vec2::new(320.0, 160.0));
-    assert_eq!(visual.tileset, TilesetKind::Bricks);
+    assert_eq!(visual.tileset_idx, 0);
+    assert!(!tilesets[visual.tileset_idx].is_functional);
 }

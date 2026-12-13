@@ -8,3 +8,4 @@ mod test_ice_collider_merging;
 mod test_parse_tmx_note_objects;
 mod test_note_text_wrapping;
 mod test_parse_tmx_light_objects;
+mod test_tsx_dynamic_tileset_loading;

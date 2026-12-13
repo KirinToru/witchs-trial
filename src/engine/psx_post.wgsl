@@ -78,7 +78,11 @@ fn get_bayer_4x4(x: u32, y: u32) -> f32 {
     return bayer[idx];
 }
 
-//------------[Multiply scene pixel by ambient base and smooth quadratic 2D point lights]-------------------
+// Global 2D point lighting visibility tuning
+const LIGHT_BRIGHTNESS_BOOST: f32 = 1.25;
+const LIGHT_MAX_ACCUM: f32 = 1.45;
+
+//------------[Multiply scene pixel by ambient base and smooth boosted 2D point lights]-------------------
 fn apply_world_lighting(base_rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
     if (light_u.ambient_and_enabled.w <= 0.5) {
         return base_rgb;
@@ -92,10 +96,12 @@ fn apply_world_lighting(base_rgb: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {
         let d = length(world_pos - pr.xy);
         if (d < pr.z) {
             let falloff = 1.0 - (d / pr.z);
-            accum = accum + light_u.lights_color[i].rgb * (falloff * falloff * pr.w);
+            // Blend linear and quadratic falloff for a brighter, broader light pool with soft edges
+            let atten = falloff * (0.45 + 0.55 * falloff);
+            accum = accum + light_u.lights_color[i].rgb * (atten * pr.w * LIGHT_BRIGHTNESS_BOOST);
         }
     }
-    return base_rgb * min(accum, vec3<f32>(1.15));
+    return base_rgb * min(accum, vec3<f32>(LIGHT_MAX_ACCUM));
 }
 
 //------------[Apply classic PSX 15-bit quantization, Bayer dithering, and soft scanlines]-------------------

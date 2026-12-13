@@ -6,8 +6,8 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 
 ### Available Maps (`assets/maps/`)
 
-- `demo.tmx` - playable demonstration level combining movement challenges, interactive notes, crates, and hazards.
-- `test_func.tmx`, `test_tilesets.tmx` - targeted test maps for mechanics and tilesets.
+- `demo.tmx` - playable demonstration level combining movement challenges, interactive notes, crates, castle visuals, and hazards.
+- `test_func.tmx` - targeted test map for gameplay mechanics and functional tiles.
 
 ### Mechanics and Entities
 

@@ -2,10 +2,13 @@
 
 use glam::Vec2;
 use crate::engine::{PointLight, UI_VIEWPORT_SIZE, WgpuRenderer};
-use crate::map::InteractiveKind;
-use crate::physics::AABB;
+use crate::map::{InteractiveKind, calc_tile_uv};
+use crate::physics::{AABB, BOX_SIZE};
 use crate::player::PlayerForm;
 use super::Game;
+
+// Pale-yellow moonlight color emitted by uncollected Moon collectibles
+pub(crate) const MOON_LIGHT_COLOR: [f32; 3] = [1.0, 0.96, 0.62];
 
 impl Game {
     //------------[Render full game frame across World, Overlay, and Ui phases]-------------------
@@ -30,24 +33,24 @@ impl Game {
         // 1. Player aura always sits at index 0 so dense maps never cull the player light
         let interp_player_pos = self.player.prev_pos.lerp(self.player.pos, alpha);
         let player_color = match self.player.form {
-            PlayerForm::Witch => [0.88, 0.90, 1.0],
-            PlayerForm::Beast => [1.0, 0.44, 0.40],
+            PlayerForm::Witch => [0.92, 0.94, 1.0],
+            PlayerForm::Beast => [1.0, 0.46, 0.42],
         };
         lights.push(PointLight {
             pos: interp_player_pos + self.player.size * 0.5,
-            radius: 64.0,
-            intensity: 0.65,
+            radius: 84.0,
+            intensity: 1.0,
             color: player_color,
         });
 
-        // 2. Uncollected Moon collectibles emit a cool moonlight glow until picked up
+        // 2. Uncollected Moon collectibles emit a bright pale-yellow glow until picked up
         for item in &self.map.interactives {
             if item.kind == InteractiveKind::Moon && !item.activated {
                 lights.push(PointLight {
                     pos: item.pos + item.size * 0.5,
-                    radius: 56.0,
-                    intensity: 0.75,
-                    color: [0.65, 0.80, 1.0],
+                    radius: 76.0,
+                    intensity: 1.15,
+                    color: MOON_LIGHT_COLOR,
                 });
             }
         }
@@ -85,12 +88,59 @@ impl Game {
         self.map
             .render(renderer, interp_camera, self.viewport_size, self.debug_mode);
 
-        // Pushable crates
+        // Dynamic Moon collectibles (local_id == 1) and pushable crates (local_id == 10) from ts_main
+        let functional_ts = self.map.functional_tileset();
+        let main_tex = functional_ts.and_then(|ts| ts.texture.as_ref());
+
+        if let (Some(ts), Some(tex)) = (functional_ts, main_tex) {
+            let (moon_u0, moon_u1, moon_v0, moon_v1) = calc_tile_uv(1, ts.cols, ts.rows);
+            let view_box = AABB::from_pos_size(
+                interp_camera - Vec2::splat(self.map.tile_size * 2.0),
+                self.viewport_size + Vec2::splat(self.map.tile_size * 4.0),
+            );
+            for item in &self.map.interactives {
+                if item.kind == InteractiveKind::Moon
+                    && !item.activated
+                    && view_box.overlaps(&AABB::from_pos_size(item.pos, item.size))
+                {
+                    renderer.draw_texture_rect(
+                        item.pos,
+                        item.size,
+                        Vec2::new(moon_u0, moon_v0),
+                        Vec2::new(moon_u1, moon_v1),
+                        tex.id,
+                        &tex.bind_group,
+                        [1.0, 1.0, 1.0, 1.0],
+                    );
+                }
+            }
+        }
+
+        // Pushable crates rendered from ts_main local_id == 10 with safe quad fallback
+        let crate_size = Vec2::splat(BOX_SIZE);
         for krate in &self.crates {
             if krate.active {
                 let interp_pos = krate.prev_pos.lerp(krate.pos, alpha);
-                renderer.draw_quad(interp_pos, krate.size, [0.55, 0.35, 0.18, 1.0]);
-                renderer.draw_rect_outline(interp_pos, krate.size, 1.5, [0.28, 0.16, 0.07, 1.0]);
+                if let (Some(ts), Some(tex)) = (functional_ts, main_tex) {
+                    let (u0, u1, v0, v1) = calc_tile_uv(10, ts.cols, ts.rows);
+                    renderer.draw_texture_rect(
+                        interp_pos,
+                        crate_size,
+                        Vec2::new(u0, v0),
+                        Vec2::new(u1, v1),
+                        tex.id,
+                        &tex.bind_group,
+                        [1.0, 1.0, 1.0, 1.0],
+                    );
+                } else {
+                    renderer.draw_quad(interp_pos, crate_size, [0.55, 0.35, 0.18, 1.0]);
+                    renderer.draw_rect_outline(
+                        interp_pos,
+                        crate_size,
+                        1.5,
+                        [0.28, 0.16, 0.07, 1.0],
+                    );
+                }
             }
         }
 

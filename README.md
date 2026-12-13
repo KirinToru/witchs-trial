@@ -8,7 +8,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 
 - Pure 2D platformer kinematics featuring variable jump heights, coyote time, jump buffering, wall sliding, air dashing with smooth taper, and bunny hop momentum chaining.
 - Data-driven per-animation character PNG strips in `assets/player/witch/` (`idle`, `walk`, `run`, `crouch`, `jump`, `fall`, `dash`, `slide`, `push`, `36x36` px cells rendered at `40x40` px) plus optional `assets/player/beast/` overrides and editable `anim.cfg` timings, with automatic frame count and alpha-channel bounds detection (`Idle` blinking `2.40s`/`0.15s`, `Walk` < 180 px/s, 6-frame `Run` >= 180 px/s at `0.048s`/frame, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `0.15s` `DashFreeze` `dash1` -> `dash2`, and `Dash` holding `crouch.png`).
-- Playable levels in `assets/maps/`: `demo.tmx` alongside test maps (`test_func.tmx`, `test_tilesets.tmx`), with non-collectible technical `ts_main` tiles hidden outside `F3` debug mode and collectible `Moon` tiles (`ts_main` tile 1) rendered until pickup.
+- Playable levels in `assets/maps/`: `demo.tmx` alongside test map `test_func.tmx`, loaded with a data-driven `.tsx` tileset parser (`ts_castle`, `ts_castle_extra`, `ts_bricks`, `ts_prototype`, `ts_main`, and any future external or embedded Tiled tilesets) where non-collectible technical `ts_main` tiles remain hidden outside `F3` debug mode and collectible `Moon` tiles (`ts_main` tile 1) render until pickup.
 - Strict wall-jump limit preventing continuous climbing on the same vertical wall surface until grounded.
 - The Beast transformation: collecting the Moon transforms the player into The Beast, granting increased speed and jump force, wall sticking, and 2.0s invulnerability (i-frames) with knockback on spike damage instead of instant death.
 - Ice tile mechanics: slippery surfaces with low friction and acceleration, maintaining full horizontal momentum upon airborne jump.
@@ -43,7 +43,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 The project enforces strict code quality and unit test coverage adhering to the 1-test-per-file standard:
 
 ```bash
-# Run all 80 unit tests (engine: 9, game: 3, map: 10, menu: 13, physics: 5, player: 40)
+# Run all 82 unit tests (engine: 9, game: 4, map: 11, menu: 13, physics: 5, player: 40)
 cargo test
 
 # Run strict linter checks

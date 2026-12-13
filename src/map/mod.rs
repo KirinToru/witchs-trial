@@ -1,4 +1,4 @@
-//! Map loading, dynamic tileset resolution, collider merging, and culled map rendering.
+//! Map loading, data-driven TSX tileset resolution, collider merging, and culled map rendering.
 
 use std::path::Path;
 use glam::Vec2;
@@ -14,9 +14,13 @@ pub use lights::{
 };
 pub use notes::{extract_note_objects, wrap_note_text};
 pub use parser::{
-    calc_tile_uv, decode_tile_gid, extract_all_layers, extract_attribute, extract_object_spawn,
-    extract_tileset_mappings, parse_raw_csv_gids, resolve_tile,
+    TilesetMapping, TsxMetadata, calc_tile_uv, decode_tile_gid, extract_all_layers,
+    extract_attribute, extract_object_spawn, extract_tileset_mappings, parse_raw_csv_gids,
+    parse_tsx_metadata, resolve_asset_relative_path,
 };
+// Re-exported for unit test suite (map::tests::test_dynamic_tileset_resolution)
+#[cfg(test)]
+pub use parser::resolve_tile;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InteractiveKind {
@@ -33,19 +37,14 @@ pub struct InteractiveTile {
     pub activated: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TilesetKind {
-    Bricks,
-    Prototype,
-    Main,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TilesetMapping {
+// Runtime tileset entry resolved dynamically from TMX/TSX metadata and optional GPU texture
+pub struct LoadedTileset {
     pub firstgid: u32,
-    pub kind: TilesetKind,
+    pub name: String,
+    pub is_functional: bool,
     pub cols: f32,
     pub rows: f32,
+    pub texture: Option<Texture>,
 }
 
 #[derive(Debug, Clone)]
@@ -55,7 +54,7 @@ pub struct TileVisual {
     pub scale: Vec2,
     pub uv_min: Vec2,
     pub uv_max: Vec2,
-    pub tileset: TilesetKind,
+    pub tileset_idx: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -67,7 +66,82 @@ pub struct NoteObject {
     pub visual: Option<TileVisual>,
 }
 
-// Temporary builder collecting decoded tile data across all CSV layers
+//------------[Resolve global tile GID into loaded tileset index, metadata, and local ID]-------------------
+pub fn resolve_loaded_tileset(
+    gid: u32,
+    tilesets: &[LoadedTileset],
+) -> Option<(usize, &LoadedTileset, u32)> {
+    tilesets
+        .iter()
+        .enumerate()
+        .filter(|(_, ts)| gid >= ts.firstgid)
+        .max_by_key(|(_, ts)| ts.firstgid)
+        .map(|(idx, ts)| (idx, ts, gid - ts.firstgid))
+}
+
+//------------[Load TSX/embedded tileset metadata and optional GPU textures for a TMX map]-------------------
+fn load_tilesets(
+    map_path: &str,
+    mappings: &[TilesetMapping],
+    renderer: Option<&WgpuRenderer>,
+) -> Result<Vec<LoadedTileset>, String> {
+    let mut loaded = Vec::with_capacity(mappings.len());
+
+    for mapping in mappings {
+        let (meta, image_path, name): (TsxMetadata, String, String) = if !mapping.source.is_empty() {
+            let tsx_path = resolve_asset_relative_path(map_path, &mapping.source);
+            let tsx_xml = crate::engine::assets::load_string(&tsx_path)?;
+            let meta = parse_tsx_metadata(&tsx_xml)?;
+            let tsx_name = parser::extract_tsx_tileset_name(&tsx_xml);
+            let name = parser::derive_tileset_name(&tsx_path, tsx_name);
+            let image_path = resolve_asset_relative_path(&tsx_path, &meta.image_source);
+            (meta, image_path, name)
+        } else {
+            let meta = mapping.embedded_meta.clone().ok_or_else(|| {
+                format!(
+                    "Embedded tileset '{}' (firstgid={}) in {} is missing <image> metadata",
+                    mapping.name, mapping.firstgid, map_path
+                )
+            })?;
+            let image_path = resolve_asset_relative_path(map_path, &meta.image_source);
+            (meta, image_path, mapping.name.clone())
+        };
+
+        let (cols, rows) = meta.grid_dimensions();
+        let texture = if let Some(r) = renderer {
+            Some(Texture::from_file(
+                &r.device,
+                &r.queue,
+                &image_path,
+                &r.texture_bind_group_layout,
+            )?)
+        } else {
+            None
+        };
+
+        let tileset = LoadedTileset {
+            firstgid: mapping.firstgid,
+            name,
+            is_functional: mapping.is_functional,
+            cols,
+            rows,
+            texture,
+        };
+        log::debug!(
+            "Loaded tileset '{}' (firstgid={}, grid={}x{}, functional={})",
+            tileset.name,
+            tileset.firstgid,
+            tileset.cols,
+            tileset.rows,
+            tileset.is_functional
+        );
+        loaded.push(tileset);
+    }
+
+    Ok(loaded)
+}
+
+// Temporary builder collecting decoded tile data across all CSV layers in TMX order
 struct MapLayerBuilder {
     visuals: Vec<TileVisual>,
     solid_coords: Vec<(u32, u32)>,
@@ -104,7 +178,7 @@ impl MapLayerBuilder {
         layer_csv: &str,
         width: u32,
         tile_size: f32,
-        tileset_mappings: &[TilesetMapping],
+        tilesets: &[LoadedTileset],
     ) {
         let raw_gids = parse_raw_csv_gids(layer_csv);
         let size = Vec2::splat(tile_size);
@@ -118,24 +192,25 @@ impl MapLayerBuilder {
             let row = idx as u32 / width;
             let pos = Vec2::new(col as f32 * tile_size, row as f32 * tile_size);
 
-            let Some((mapping, local_id)) = resolve_tile(gid, tileset_mappings) else {
+            let Some((tileset_idx, ts, local_id)) = resolve_loaded_tileset(gid, tilesets) else {
                 continue;
             };
-            let (u0, u1, v0, v1) = calc_tile_uv(local_id, mapping.cols, mapping.rows);
+            let (u0, u1, v0, v1) = calc_tile_uv(local_id, ts.cols, ts.rows);
 
-            // Skip static visual for collectible Moon and dynamic pushable box
-            if !(mapping.kind == TilesetKind::Main && matches!(local_id, 1 | 10)) {
+            // Skip static visual only for collectible Moon and dynamic pushable box in ts_main
+            if !(ts.is_functional && matches!(local_id, 1 | 10)) {
                 self.visuals.push(TileVisual {
                     pos,
                     rot_deg,
                     scale,
                     uv_min: Vec2::new(u0, v0),
                     uv_max: Vec2::new(u1, v1),
-                    tileset: mapping.kind,
+                    tileset_idx,
                 });
             }
 
-            if mapping.kind != TilesetKind::Main {
+            // Decode gameplay colliders and interactives strictly for functional ts_main tiles
+            if !ts.is_functional {
                 continue;
             }
 
@@ -220,9 +295,7 @@ pub struct TmxMap {
     pub interactives: Vec<InteractiveTile>,
     pub notes: Vec<NoteObject>,
     pub lights: Vec<PointLight>,
-    pub bricks_texture: Option<Texture>,
-    pub prototype_texture: Option<Texture>,
-    pub main_texture: Option<Texture>,
+    pub tilesets: Vec<LoadedTileset>,
 }
 
 impl TmxMap {
@@ -252,18 +325,13 @@ impl TmxMap {
             interactives,
             notes: Vec::new(),
             lights: Vec::new(),
-            bricks_texture: None,
-            prototype_texture: None,
-            main_texture: None,
+            tilesets: Vec::new(),
         }
     }
-    //------------[Load TMX map from disk override or embedded bundle]-------------------
-    pub fn load_from_file<P: AsRef<Path>>(
-        path: P,
-        renderer: &WgpuRenderer,
-    ) -> Result<Self, String> {
-        let path_str = path.as_ref().to_string_lossy();
-        let content = crate::engine::assets::load_string(&path_str)?;
+
+    //------------[Load TMX map and TSX metadata with optional GPU texture uploads]-------------------
+    fn load_internal(path_str: &str, renderer: Option<&WgpuRenderer>) -> Result<Self, String> {
+        let content = crate::engine::assets::load_string(path_str)?;
 
         // Guard against zero or invalid dimensions to prevent division/modulo by zero
         let width = extract_attribute(&content, "width")
@@ -280,17 +348,19 @@ impl TmxMap {
             .unwrap_or(32.0);
 
         let tileset_mappings = extract_tileset_mappings(&content);
+        let tilesets = load_tilesets(path_str, &tileset_mappings, renderer)?;
         let layers = extract_all_layers(&content);
 
+        // Process layers strictly in TMX document order so visual stacking matches Tiled
         let mut builder = MapLayerBuilder::new();
         for (_layer_name, layer_csv) in &layers {
-            builder.process_layer(layer_csv, width, tile_size, &tileset_mappings);
+            builder.process_layer(layer_csv, width, tile_size, &tilesets);
         }
 
         let solid_colliders = merge_horizontal_colliders(&builder.solid_coords, tile_size);
         let one_way_platforms = merge_horizontal_colliders(&builder.one_way_coords, tile_size);
         let ice_colliders = merge_horizontal_colliders(&builder.ice_coords, tile_size);
-        let notes = extract_note_objects(&content, tile_size, &tileset_mappings);
+        let notes = extract_note_objects(&content, tile_size, &tilesets);
         // Append custom light objects from <objectgroup> layers alongside tile 6 lights
         let mut lights = builder.lights;
         lights.extend(extract_light_objects(&content, tile_size));
@@ -306,8 +376,12 @@ impl TmxMap {
         }
 
         // Fall back to solid tile visuals if no decorative layer tiles were present
-        if builder.visuals.is_empty() && !builder.solid_coords.is_empty() {
-            let (u0, u1, v0, v1) = calc_tile_uv(8, 8.0, 8.0);
+        if builder.visuals.is_empty()
+            && !builder.solid_coords.is_empty()
+            && let Some((main_idx, main_ts)) =
+                tilesets.iter().enumerate().find(|(_, ts)| ts.is_functional)
+        {
+            let (u0, u1, v0, v1) = calc_tile_uv(8, main_ts.cols, main_ts.rows);
             for &(col, row) in &builder.solid_coords {
                 builder.visuals.push(TileVisual {
                     pos: Vec2::new(col as f32 * tile_size, row as f32 * tile_size),
@@ -315,29 +389,10 @@ impl TmxMap {
                     scale: Vec2::ONE,
                     uv_min: Vec2::new(u0, v0),
                     uv_max: Vec2::new(u1, v1),
-                    tileset: TilesetKind::Main,
+                    tileset_idx: main_idx,
                 });
             }
         }
-
-        let bricks_texture = Texture::from_file(
-            &renderer.device,
-            &renderer.queue,
-            "assets/tilesets/ts_bricks.png",
-            &renderer.texture_bind_group_layout,
-        )?;
-        let prototype_texture = Texture::from_file(
-            &renderer.device,
-            &renderer.queue,
-            "assets/tilesets/ts_prototype.png",
-            &renderer.texture_bind_group_layout,
-        )?;
-        let main_texture = Texture::from_file(
-            &renderer.device,
-            &renderer.queue,
-            "assets/tilesets/ts_main.png",
-            &renderer.texture_bind_group_layout,
-        )?;
 
         Ok(Self {
             width,
@@ -354,22 +409,32 @@ impl TmxMap {
             interactives: builder.interactives,
             notes,
             lights,
-            bricks_texture: Some(bricks_texture),
-            prototype_texture: Some(prototype_texture),
-            main_texture: Some(main_texture),
+            tilesets,
         })
     }
 
-    //------------[Resolve texture reference for tileset kind]-------------------
-    fn tileset_texture(&self, kind: TilesetKind) -> Option<&Texture> {
-        match kind {
-            TilesetKind::Bricks => self.bricks_texture.as_ref(),
-            TilesetKind::Prototype => self.prototype_texture.as_ref(),
-            TilesetKind::Main => self.main_texture.as_ref(),
-        }
+    //------------[Load TMX map from disk override or embedded bundle]-------------------
+    pub fn load_from_file<P: AsRef<Path>>(
+        path: P,
+        renderer: &WgpuRenderer,
+    ) -> Result<Self, String> {
+        let path_str = path.as_ref().to_string_lossy();
+        Self::load_internal(&path_str, Some(renderer))
     }
 
-    //------------[Render visible map tiles, note visuals, and uncollected Moon items]-------------------
+    //------------[Load TMX map and TSX metadata in headless mode for unit tests]-------------------
+    #[cfg(test)]
+    pub(crate) fn load_headless_from_file<P: AsRef<Path>>(path: P) -> Result<Self, String> {
+        let path_str = path.as_ref().to_string_lossy();
+        Self::load_internal(&path_str, None)
+    }
+
+    //------------[Return the functional ts_main tileset entry if loaded]-------------------
+    pub fn functional_tileset(&self) -> Option<&LoadedTileset> {
+        self.tilesets.iter().find(|ts| ts.is_functional)
+    }
+
+    //------------[Render visible map tiles and note visuals in TMX layer order]-------------------
     pub fn render(
         &self,
         renderer: &mut WgpuRenderer,
@@ -383,14 +448,18 @@ impl TmxMap {
         );
         let tile_vec = Vec2::splat(self.tile_size);
 
+        // Draw tiles strictly in TMX layer order; hide functional ts_main outside F3 debug mode
         for tile in &self.visuals {
-            if tile.tileset == TilesetKind::Main && !show_debug_tiles {
+            let Some(ts) = self.tilesets.get(tile.tileset_idx) else {
+                continue;
+            };
+            if ts.is_functional && !show_debug_tiles {
                 continue;
             }
             if view_box.overlaps(&AABB::from_pos_size(tile.pos, tile_vec))
-                && let Some(tex) = self.tileset_texture(tile.tileset)
+                && let Some(tex) = &ts.texture
             {
-                let tint = if tile.tileset == TilesetKind::Main {
+                let tint = if ts.is_functional {
                     [1.0, 1.0, 1.0, 0.85]
                 } else {
                     [1.0, 1.0, 1.0, 1.0]
@@ -414,11 +483,14 @@ impl TmxMap {
             let Some(visual) = &note.visual else {
                 continue;
             };
-            if visual.tileset == TilesetKind::Main && !show_debug_tiles {
+            let Some(ts) = self.tilesets.get(visual.tileset_idx) else {
+                continue;
+            };
+            if ts.is_functional && !show_debug_tiles {
                 continue;
             }
             if view_box.overlaps(&AABB::from_pos_size(note.pos, note.size))
-                && let Some(tex) = self.tileset_texture(visual.tileset)
+                && let Some(tex) = &ts.texture
             {
                 renderer.draw_texture_rect_rotated(
                     note.pos,
@@ -431,29 +503,6 @@ impl TmxMap {
                     &tex.bind_group,
                     [1.0, 1.0, 1.0, 1.0],
                 );
-            }
-        }
-
-        // Render unactivated Moon collectible items directly from ts_main (hidden once picked up)
-        if let Some(main_texture) = &self.main_texture {
-            let (moon_u0, moon_u1, moon_v0, moon_v1) = calc_tile_uv(1, 8.0, 8.0);
-            for item in &self.interactives {
-                if item.kind == InteractiveKind::Moon
-                    && !item.activated
-                    && view_box.overlaps(&AABB::from_pos_size(item.pos, item.size))
-                {
-                    renderer.draw_texture_rect_rotated(
-                        item.pos,
-                        item.size,
-                        0.0,
-                        Vec2::ONE,
-                        Vec2::new(moon_u0, moon_v0),
-                        Vec2::new(moon_u1, moon_v1),
-                        main_texture.id,
-                        &main_texture.bind_group,
-                        [1.0, 1.0, 1.0, 1.0],
-                    );
-                }
             }
         }
     }

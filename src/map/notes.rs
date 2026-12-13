@@ -3,9 +3,8 @@
 use glam::Vec2;
 use super::parser::{
     calc_tile_uv, decode_tile_gid, extract_attribute, find_next_element, find_tag_end,
-    resolve_tile,
 };
-use super::{NoteObject, TileVisual, TilesetMapping};
+use super::{LoadedTileset, NoteObject, TileVisual, resolve_loaded_tileset};
 
 //------------[Decode XML character entities and escaped newline tokens]-------------------
 fn decode_xml_text(raw: &str) -> String {
@@ -124,7 +123,7 @@ fn is_note_object(tag: &str, has_text_prop: bool) -> bool {
 pub fn extract_note_objects(
     xml: &str,
     tile_size: f32,
-    tileset_mappings: &[TilesetMapping],
+    tilesets: &[LoadedTileset],
 ) -> Vec<NoteObject> {
     let default_size = if tile_size > 0.0 { tile_size } else { 32.0 };
     let mut notes = Vec::new();
@@ -173,17 +172,18 @@ pub fn extract_note_objects(
         let (pos, visual) = if let Some(raw) = raw_gid.filter(|&g| g > 0) {
             let top_left = Vec2::new(x, y - height);
             let (gid, rot_deg, scale) = decode_tile_gid(raw);
-            let tile_visual = resolve_tile(gid, tileset_mappings).map(|(mapping, local_id)| {
-                let (u0, u1, v0, v1) = calc_tile_uv(local_id, mapping.cols, mapping.rows);
-                TileVisual {
-                    pos: top_left,
-                    rot_deg,
-                    scale,
-                    uv_min: Vec2::new(u0, v0),
-                    uv_max: Vec2::new(u1, v1),
-                    tileset: mapping.kind,
-                }
-            });
+            let tile_visual =
+                resolve_loaded_tileset(gid, tilesets).map(|(tileset_idx, ts, local_id)| {
+                    let (u0, u1, v0, v1) = calc_tile_uv(local_id, ts.cols, ts.rows);
+                    TileVisual {
+                        pos: top_left,
+                        rot_deg,
+                        scale,
+                        uv_min: Vec2::new(u0, v0),
+                        uv_max: Vec2::new(u1, v1),
+                        tileset_idx,
+                    }
+                });
             (top_left, tile_visual)
         } else {
             (Vec2::new(x, y), None)
