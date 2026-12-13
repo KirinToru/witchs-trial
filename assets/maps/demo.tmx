@@ -85,7 +85,7 @@ Hold toward a wall in midair to slide,
 then press SPACE to wall jump.
 
 W - Checkpoints and notes
-HOLD R - Respawn at checkpoint
+HOLD R - Restart level
 ESC - Pause menu</property>
     <property name="title" value="Tutorial"/>
    </properties>

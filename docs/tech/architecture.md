@@ -105,7 +105,7 @@ The application loop decouples physics simulation from graphics rendering:
 - This ensures fluid visuals on high refresh rate monitors (120 Hz, 144 Hz, 240 Hz) without compromising deterministic gameplay.
 
 ### Dynamic Timestep Mode
-- Alternatively, players can select `Dynamic (Smooth)` mode where physics steps use frame delta time directly (`dt = frame_duration.min(0.05)`), passing `alpha = 1.0` to rendering.
+- Alternatively, players can select `Dynamic` mode where physics steps use frame delta time directly (`dt = frame_duration.min(0.05)`), passing `alpha = 1.0` to rendering.
 
 ---
 

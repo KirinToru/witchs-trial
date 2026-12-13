@@ -115,30 +115,30 @@ jobs:
           files: artifacts/**/*
           generate_release_notes: true
           body: |
-            # Witch's Trial v0.4.3
+            # Witch's Trial v0.4.4
 
             Automated multi-platform binary release built with wgpu and winit in Rust.
 
-            ## What's New Since v0.4.2
-            - **2x14 Heterochromia Character Animations:** Replaced loose frames with a scaled `40x40` 2x14 spritesheet (`72x504` px) with measured bounds keeping feet flush on the floor and `Push`/`WallSlide` hands flush against crates/walls, asymmetric `Idle` blinking (2.40s open / 0.15s closed), `Walk` (< 180 px/s), `Run` (>= 180 px/s), `Push`, `JumpPrep` (0.06s with zero input delay), `Jump`, `Fall`, `WallSlide`, `DashFreeze` (`dash1`), and non-looping `Dash` (`dash2` -> `jumpprep`).
-            - **Demonstration Level & Collectible Moon:** Added the `demo.tmx` playable demonstration level alongside the updated `test_func.tmx` and `test_tilesets.tmx` test maps, hid non-collectible `ts_main` technical tiles outside F3 debug mode, and kept unactivated `InteractiveKind::Moon` (`ts_main` tile 1) visible until pickup and restored on respawn.
-            - **Interactive Notes & Checkpoint State:** Added world-space readable notes (`NoteObject`, `W` prompt and key, clean simulation pause, `W`/`Space`/`Enter`/`Esc` close, optional `assets/ui/note_paper.png` override), `[W]` world interaction prompts above nearby checkpoints, and checkpoint persistence for active Beast transformation (`checkpoint_form`, reset on full restart).
-            - **Pushable Crates Physics & Collisions:** Eliminated crate-to-crate sliding/chaining gaps (`0.0 px` flush contact via front-to-back directional updates and sequential gap closure), made crates treat `Void` and `Spike` tiles as solid blocks without disappearing, and fixed rare downward floor teleportation during simultaneous push-and-jump (`f32` ULP fix).
-            - **Audio Subsystem Fixes:** Fixed `level.ogg` looping playback via `Decoder::new_looped`, expanded `SfxEvent` to 14 variants across 12 `.wav` files, added `CratePush` (280 ms cooldown) and `NoteOpen` cues.
-            - **Renderer, Compact F3 HUD & macOS Packaging:** Cached `camera_buffer` uniforms (`should_upload_camera_uniform`), acquired the swapchain before writing `vertex_buffer` with clean surface recovery and non-blocking `PollType::Poll` (eliminating ~871 MB Metal GPU memory leak), sized the F3 debug HUD dynamically around compact `0.60`-scale text (`measure_debug_text`), and added universal macOS builds (`lipo`) with `chmod +x` and ad-hoc `codesign`.
-            - **Tests & Quality:** Expanded the headless unit test suite to 70 passing tests with 0 `clippy` warnings (`-D warnings`).
+            ## What's New Since v0.4.3
+            - **512x288 16:9 World Camera & Aspect-Preserving Presentation:** Switched world rendering to a zoomed `512x288` (16:9) camera with small-map centering and centered letterbox/pillarbox viewports (`compute_aspect_viewport`), paired with a dedicated pre-uploaded `640x360` UI camera for crisp menus and HUD.
+            - **CRT Retro Shader & 3-Way Shader Selector:** Replaced the PSX boolean toggle with `Shader: PSX / CRT / OFF` (`shader_mode` in `settings.cfg` with backward-compatible `psx_shader` parsing), adding an aggressive CRT mode with subtle screen curvature, RGB chromatic aberration, 288-row scanlines, 3-pixel vertical RGB phosphor triad mask, 12-bit dithering, contrast lift, and deeper vignette.
+            - **Lightweight 2D Point Lighting & Three-Phase Compositor:** Added WGSL 2D point lighting (`MAX_LIGHTS = 32`, boosted linear-quadratic falloff over cool dark ambient) supporting player aura (Witch/Beast tint), pale-yellow uncollected Moon glow, `ts_main` lamp tiles (tile 6), and Tiled `<objectgroup>` `light` objects (`radius`, `intensity`, `#RRGGBB`/`#AARRGGBB` hex `color`). Routed open notes, Pause/Settings menus, and F3 world overlays through `RenderPhase::Overlay` (100% brightness + `PSX`/`CRT`) while keeping `[F3 DEBUG]` HUD sharp in `RenderPhase::Ui`.
+            - **Data-Driven Per-Animation PNG Strips & 150 ms Dash Freeze:** Replaced the monolithic player spritesheet with 9 horizontal `36x36`-cell PNG strips in `assets/player/witch/` (`idle`, `walk`, `run`, `crouch`, `jump`, `fall`, `dash`, `slide`, `push`) plus `anim.cfg` timings, automatic frame count and alpha-channel bounds analysis (`analyze_strip_rgba`), optional untinted `assets/player/beast/` overrides, 6-frame `Run` (`0.048s`/frame), and extended `0.15s` `DashFreeze` (`dash1` -> `dash2`).
+            - **Dynamic TSX Tileset Loader, Castle Art & Textured Crates/Moon:** Replaced hardcoded `TilesetKind` with a data-driven `.tsx` and embedded `<tileset>` loader (`TsxMetadata`, `LoadedTileset`, `TmxMap::functional_tileset`) preserving exact TMX layer draw order and restricting gameplay decoding to `ts_main`. Added castle tilesets (`ts_castle`, `ts_castle_extra`), updated `bg.png`/`ts_main.png`/`demo.tmx`/`test_func.tmx`, removed obsolete `test_tilesets.tmx`, and rendered active `PushableBox` crates (tile 10) and uncollected `Moon` items (tile 1) directly from `ts_main.png`.
+            - **Quality-of-Life & Engine Fixes:** Implemented an adaptive deadline-scheduled `FrameLimiter`, fixed Windows Borderless/Exclusive `Alt+Tab` focus handling and background throttling, preserved music playback position across Pause/Resume, changed hold-`R` to full level restart while checkpoint respawns restore a full `CheckpointWorldSnapshot` (collected Moons, crates, and active Beast form), and refactored large engine/game/player/map/menu modules.
+            - **Tests & Quality:** Expanded the headless unit test suite to 82 passing tests with 0 `clippy` warnings (`-D warnings`).
 
             ## Architecture Overview
             - Pure platformer precision physics with sub-stepped AABB collision detection (8 px threshold).
             - Horizontal tile collider merging eliminating ghost-vertex snagging.
-            - Dual-form player kinematics and 10-state Finite State Machine (Idle, Walk, Run, Push, JumpPrep, Jump, Fall, WallSlide, DashFreeze, Dash) with The Beast transformation and damage i-frames.
-            - Pushable crates (PushableBox) with 2D sub-stepped physics, chain pushing, and friction-based slide deceleration.
-            - Interactive in-world notes (NoteObject) parsed from Tiled object layers with pause-safe overlay rendering.
-            - Classic PSX post-processing shader with 15-bit RGB555 quantization, 4x4 ordered Bayer dithering, soft scanlines, and corner vignette.
-            - Audio subsystem built on `rodio 0.23.0` (`wav`/`vorbis`) supporting looping music, 14 in-memory cached SFX cues with cooldowns, and silent headless fallback.
+            - Dual-form player kinematics and 10-state Finite State Machine (Idle, Walk, Run, Push, JumpPrep, Jump, Fall, WallSlide, DashFreeze, Dash) backed by data-driven PNG strips and `anim.cfg`.
+            - Pushable crates (PushableBox) with 2D sub-stepped physics, chain pushing, `ts_main.png` rendering, and friction-based slide deceleration.
+            - Data-driven Tiled TMX/TSX loader supporting arbitrary external/embedded tilesets, static 2D point lights, and interactive notes (`NoteObject`).
+            - Three-phase `wgpu` batch renderer (`World -> Overlay -> Ui`) with 2D point lighting and selectable `PSX` / `CRT` / `OFF` WGSL post-processing shaders.
+            - Audio subsystem built on `rodio 0.23.0` (`wav`/`vorbis`) supporting looping music with exact-position pause/resume, 14 in-memory cached SFX cues with cooldowns, and silent headless fallback.
             - Single standalone binary packaging via `include_dir` embedding all `assets/` with optional disk overrides and executable-adjacent `settings.cfg`.
             - Multi-backend rendering via wgpu (Vulkan, DirectX 12, Metal, OpenGL).
-            - Deterministic fixed-timestep loop (30Hz-300Hz) and Dynamic mode with sub-frame interpolation.
+            - Deterministic fixed-timestep loop (30Hz-300Hz) and Dynamic mode with sub-frame interpolation and adaptive `FrameLimiter`.
 
             ## Checksums and Verification
             Each release archive is accompanied by a SHA256 checksum file. Verify integrity using:

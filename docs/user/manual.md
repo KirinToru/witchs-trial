@@ -20,7 +20,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
    - Bunny hop momentum preservation when timing jumps upon landing.
 
 2. **The Beast Form**:
-   - Activated upon touching the Moon collectible item (rendered from `ts_main` tile 1; disappears immediately on pickup, stays collected across checkpoint respawns if saved at a checkpoint, and reappears on full level restart).
+   - Activated upon touching the Moon collectible item (rendered from `ts_main.png` tile 1 with a pale-yellow 2D point light glow; disappears immediately on pickup, stays collected across checkpoint respawns if saved at a checkpoint, and reappears on full level restart).
    - Augmented movement and jump capabilities (+40% horizontal speed, +25% jump velocity impulse, +35% dash speed to 810 px/s, and +50% dash duration to 0.30s).
    - Wall sticking allows gripping walls indefinitely.
    - Spike immunity buffer: on spike contact, rather than dying, reverts to Witch form with 2.0s invulnerability (i-frames) and knockback impulse.
@@ -30,7 +30,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
    - Jumping off ice maintains full horizontal velocity in the air without artificial speed capping until landing or counter-steering.
 
 4. **Pushable Crates (`PushableBox`)**:
-   - Heavy wooden crates that can be pushed horizontally by the player or shoved with dash momentum.
+   - Heavy wooden crates (rendered from `ts_main.png` tile 10) that can be pushed horizontally by the player or shoved with dash momentum.
    - Pushing multiple crates in a contiguous row (chain pushing) with flush (`0.0 px` gap) crate-to-crate contact and collision resolution.
    - Realistic friction slide deceleration: releasing the push key allows the crate to smoothly coast and decelerate under ground or ice friction.
    - Crates treat both `Spike` and `Void` colliders as solid blocks (without disappearing), safely resting on top or stopping at their sides.
@@ -67,7 +67,7 @@ The in-game Settings menu allows adjusting:
 - **Lock FPS**: Unlimited, 30, 60, 90, 120, 144, 165, 180, 240, 300 FPS.
 - **Timestep Mode**: Dynamic or fixed tick rates (30 Hz to 300 Hz) with sub-frame interpolation.
 - **Auto Bunny Hop**: Automatically buffers continuous jumps when holding Space.
-- **Shader**: Cycles between `PSX` (classic 15-bit RGB555 color quantization, 4x4 Bayer dithering, soft scanlines, subtle vignette), `CRT` (aggressive retro CRT with gentle screen curvature, RGB chromatic aberration, strong scanlines, vertical RGB phosphor mask, 12-bit dithering, contrast lift, and deeper vignette), and `OFF` (raw pixel art with zero post-processing pass overhead).
+- **Shader**: Cycles between `PSX` (classic 15-bit RGB555 color quantization, 4x4 Bayer dithering, soft scanlines, subtle vignette), `CRT` (aggressive retro CRT with gentle screen curvature, RGB chromatic aberration, strong scanlines, vertical RGB phosphor mask, 12-bit dithering, contrast lift, and deeper vignette), and `OFF` (raw pixel art without retro shader, keeping 2D point lighting active during gameplay).
 - **Music Volume**: Adjusts background music volume from 0% to 100% in 10% increments (default 70%; pauses during Pause and resumes from the exact paused position).
 - **SFX Volume**: Adjusts gameplay and menu sound effect volume from 0% to 100% in 10% increments (default 80%).
 - **Graphics Backend**: Auto, Vulkan, DirectX 12, Metal, OpenGL (applies on game restart).

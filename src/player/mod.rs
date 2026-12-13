@@ -245,7 +245,7 @@ impl Player {
         self.handle_world_interactions(input, interactives);
         self.try_start_dash(input);
 
-        // Hold player frozen in place during the 60 ms dash impact pause
+        // Hold player frozen in place during the 150 ms dash impact pause
         if self.step_dash_freeze(dt, prev_state) {
             return;
         }

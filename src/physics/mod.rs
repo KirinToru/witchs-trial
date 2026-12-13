@@ -32,8 +32,7 @@ impl AABB {
     }
 
     //------------[Test AABB proximity with tolerance]-------------------
-    // Kept public because unit test physics::tests::test_aabb_touches verifies edge proximity
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn touches(&self, other: &AABB, tolerance: f32) -> bool {
         self.min.x <= other.max.x + tolerance
             && self.max.x >= other.min.x - tolerance

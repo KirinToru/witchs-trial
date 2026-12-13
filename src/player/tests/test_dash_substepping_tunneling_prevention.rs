@@ -13,7 +13,7 @@ fn test_dash_substepping_tunneling_prevention() {
     // Thin wall 8px wide located between x = 105.0 and 113.0
     let thin_wall = vec![AABB::from_pos_size(Vec2::new(105.0, 90.0), Vec2::new(8.0, 40.0))];
 
-    // At 30 Hz timestep (dt = 1/30 ≈ 0.0333s), single displacement would be 20px (from 80 to 100, edge 118)
+    // At 30 Hz timestep (dt = 1/30 ~ 0.0333s), single displacement would be 20px (from 80 to 100, edge 118)
     // Without sub-stepping, player would tunnel completely past the 8px wall.
     // With sub-stepping (threshold 8.0 px), the step is split into 3 sub-steps and collision is detected.
     let dt = 1.0 / 30.0;
