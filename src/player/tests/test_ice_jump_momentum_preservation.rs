@@ -22,11 +22,14 @@ fn test_ice_jump_momentum_preservation() {
     assert!((witch.vel.x - 250.0 * ICE_SPEED_MULT).abs() < 0.1);
     assert!(witch.on_ice);
 
-    // Jump from ice
+    // Jump from ice: press Space to crouch-charge, then release while holding D
     let mut jump_input = InputState::new();
     jump_input.on_key_event(PhysicalKey::Code(KeyCode::KeyD), winit::event::ElementState::Pressed);
     jump_input.on_key_event(PhysicalKey::Code(KeyCode::Space), winit::event::ElementState::Pressed);
+    witch.update(0.01, &jump_input, &ice_surface, &[], &[], &[], &ice_surface, &mut [], &mut []);
 
+    jump_input.clear_frame_edges();
+    jump_input.on_key_event(PhysicalKey::Code(KeyCode::Space), winit::event::ElementState::Released);
     witch.update(0.01, &jump_input, &ice_surface, &[], &[], &[], &ice_surface, &mut [], &mut []);
     assert!(witch.ice_jump_active);
     assert!(!witch.grounded);
@@ -43,7 +46,14 @@ fn test_ice_jump_momentum_preservation() {
     }
     assert!((beast.vel.x - 250.0 * BEAST_SPEED_MULT * ICE_SPEED_MULT).abs() < 0.1);
 
-    beast.update(0.01, &jump_input, &ice_surface, &[], &[], &[], &ice_surface, &mut [], &mut []);
+    let mut beast_jump = InputState::new();
+    beast_jump.on_key_event(PhysicalKey::Code(KeyCode::KeyD), winit::event::ElementState::Pressed);
+    beast_jump.on_key_event(PhysicalKey::Code(KeyCode::Space), winit::event::ElementState::Pressed);
+    beast.update(0.01, &beast_jump, &ice_surface, &[], &[], &[], &ice_surface, &mut [], &mut []);
+
+    beast_jump.clear_frame_edges();
+    beast_jump.on_key_event(PhysicalKey::Code(KeyCode::Space), winit::event::ElementState::Released);
+    beast.update(0.01, &beast_jump, &ice_surface, &[], &[], &[], &ice_surface, &mut [], &mut []);
     assert!(beast.ice_jump_active);
     assert!(!beast.grounded);
     // Crucial check: horizontal velocity must not be clamped down to 420.0 px/s (250 * 1.4 * 1.35 = 472.5)

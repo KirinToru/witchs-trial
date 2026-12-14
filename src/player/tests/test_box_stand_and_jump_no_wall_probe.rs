@@ -21,9 +21,20 @@ fn test_box_stand_and_jump_no_wall_probe() {
     assert_eq!(player.vel.y, 0.0);
     assert_eq!(player.pos.y, 100.0 - player.size.y);
 
-    // Jump from top of crate with Space
+    // Charge and release jump from top of crate with Space
     let mut jump_input = InputState::new();
-    jump_input.on_key_event(PhysicalKey::Code(KeyCode::Space), winit::event::ElementState::Pressed);
+    jump_input.on_key_event(
+        PhysicalKey::Code(KeyCode::Space),
+        winit::event::ElementState::Pressed,
+    );
+    player.update(0.016, &jump_input, &[], &[], &[], &[], &[], &mut crates, &mut []);
+    assert!(player.is_charging_jump);
+
+    jump_input.clear_frame_edges();
+    jump_input.on_key_event(
+        PhysicalKey::Code(KeyCode::Space),
+        winit::event::ElementState::Released,
+    );
     player.update(0.016, &jump_input, &[], &[], &[], &[], &[], &mut crates, &mut []);
 
     // Player jumps upwards (negative vertical velocity)

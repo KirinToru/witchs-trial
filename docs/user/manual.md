@@ -14,7 +14,8 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 
 1. **Witch Form (Default)**:
    - Balanced horizontal running speed (250 px/s) and jump height.
-   - Data-driven per-animation PNG strips in `assets/player/witch/` (`idle.png`, `walk.png`, `run.png`, `crouch.png`, `jump.png`, `fall.png`, `dash.png`, `slide.png`, `push.png`; `36x36` px cells scaled to `40x40` px, optional `assets/player/beast/` art overrides, and `anim.cfg` timings) with automatic alpha-channel alignment and frame count detection (`Idle` natural blink 2.40s/0.15s, `Walk` < 180 px/s, 6-frame `Run` >= 180 px/s at 0.048s/frame, `Push`, `JumpPrep` 0.06s without input delay, `Jump`, `Fall`, `WallSlide`, `0.15s` `DashFreeze` `dash1` -> `dash2`, and `Dash` holding `crouch.png`).
+   - Data-driven per-animation PNG strips in `assets/player/witch/` (`idle.png`, `walk.png`, `run.png`, `crouch.png`, `jump.png`, `fall.png`, `dash.png`, `slide.png`, `push.png`; `36x36` px cells scaled to `40x40` px, optional `assets/player/beast/` art overrides, and `anim.cfg` timings) with automatic alpha-channel alignment and frame count detection (`Idle` natural blink 2.40s/0.15s, `Walk` < 180 px/s, 6-frame `Run` >= 180 px/s at 0.048s/frame, `Push`, `JumpPrep` held while charging grounded jumps, `Jump`, `Fall`, `WallSlide`, `0.15s` `DashFreeze` `dash1` -> `dash2`, and `Dash` holding `crouch.png`).
+   - Experimental grounded charge jump: holding `Space` on the ground stops horizontal motion in `JumpPrep` (`crouch.png`) and charges jump strength from `55%` (`JUMP_CHARGE_MIN_RATIO`) up to `100%` over `0.35s` (`JUMP_CHARGE_MAX_TIME`), launching on release without exceeding the existing max jump height; holding `A`/`D` aims facing while crouched and applies immediate directional run speed on launch, `Shift` cancels crouch into an air dash, `S + Space` drops cleanly through one-way platforms, and mid-air wall-jumps / coyote-time jumps remain immediate on press.
    - Air dash burst with 150 ms freeze impact (`DASH_FREEZE_DURATION = 0.15s`) and velocity taper.
    - Wall sliding with speed clamping on vertical surfaces.
    - Strict 1 wall-jump limit against the same wall surface until resetting on solid ground.
@@ -50,7 +51,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 | Key | Action |
 | --- | --- |
 | `A` / `D` or `Left` / `Right` | Move Left / Right |
-| `Space` | Jump / Wall Jump / Bunny Hop / Close open note |
+| `Space` | Hold on ground to charge jump (`JumpPrep`), release to launch / Immediate Wall Jump & Coyote Jump / Close open note |
 | `Shift` | Air Dash |
 | `S` or `Down` | Drop through one-way platforms, slide down wall in Beast form, and navigate down in menus |
 | `W` or `Up` | Interact with doors, checkpoints, notes, Cat NPCs, and navigate up in menus |

@@ -5,7 +5,7 @@ use crate::engine::InputState;
 use crate::physics::AABB;
 use crate::player::{Player, PlayerState};
 
-//------------[Verify JumpPrep Plays Briefly on Ground Jump and Skips on Wall Jump]-------------------
+//------------[Verify JumpPrep Holds During Ground Charge, Launches Into Jump, and Skips on Wall Jump]-------------------
 #[test]
 fn test_jump_prep_ground_vs_wall_jump() {
     let floor_y = 200.0;
@@ -15,7 +15,7 @@ fn test_jump_prep_ground_vs_wall_jump() {
     )];
     let dt = 1.0 / 60.0;
 
-    // 1. Ground jump must trigger JumpPrep immediately without delaying vertical velocity
+    // 1. Holding Space on ground enters JumpPrep crouch while charging, then releasing launches into Jump
     let mut ground_player = Player::new_headless(Vec2::new(100.0, floor_y - 26.0));
     ground_player.grounded = true;
 
@@ -33,13 +33,12 @@ fn test_jump_prep_ground_vs_wall_jump() {
         &mut [],
     );
 
-    assert!(
-        ground_player.vel.y < -400.0,
-        "ground jump impulse must apply immediately with zero input delay"
-    );
+    assert!(ground_player.is_charging_jump);
+    assert!(ground_player.grounded);
+    assert_eq!(ground_player.vel.x, 0.0);
     assert_eq!(ground_player.state, PlayerState::JumpPrep);
 
-    // Keep holding Jump until JumpPrep expires (0.06s = 4 ticks at 60 FPS)
+    // Keep holding Space to charge jump while remaining in JumpPrep
     jump_input.clear_frame_edges();
     for _ in 0..4 {
         ground_player.update(
@@ -53,7 +52,23 @@ fn test_jump_prep_ground_vs_wall_jump() {
             &mut [],
             &mut [],
         );
+        assert_eq!(ground_player.state, PlayerState::JumpPrep);
     }
+
+    // Release Space to launch cleanly into Jump
+    jump_input.on_key_event(PhysicalKey::Code(KeyCode::Space), ElementState::Released);
+    ground_player.update(
+        dt,
+        &jump_input,
+        &floor,
+        &[],
+        &[],
+        &[],
+        &[],
+        &mut [],
+        &mut [],
+    );
+    assert!(!ground_player.is_charging_jump);
     assert_eq!(ground_player.state, PlayerState::Jump);
     assert!(ground_player.vel.y < 0.0);
 

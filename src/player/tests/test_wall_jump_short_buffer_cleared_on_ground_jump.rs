@@ -1,6 +1,7 @@
 use glam::Vec2;
 use winit::keyboard::{KeyCode, PhysicalKey};
 use crate::engine::InputState;
+use crate::physics::AABB;
 use crate::player::Player;
 
 //------------[Verify Wall Jump Buffer Window And Clearance On Ground Jump]-------------------
@@ -34,25 +35,42 @@ fn test_wall_jump_short_buffer_cleared_on_ground_jump() {
     assert_eq!(player.last_wall_dir, Some(-1));
     assert_eq!(player.wall_jump_buffer_timer, 0.0);
 
-    // 2. Jumping from the ground next to a wall zeroes the buffer and prevents immediate wall jump
+    // 2. Charging and launching from the ground next to a wall zeroes buffers and prevents immediate wall jump
+    let floor = vec![AABB::from_pos_size(
+        Vec2::new(0.0, 126.0),
+        Vec2::new(400.0, 32.0),
+    )];
     let mut ground_player = Player::new_headless(Vec2::new(100.0, 100.0));
     ground_player.grounded = true;
     ground_player.walled_left = true;
 
     let mut ground_input = InputState::new();
-    ground_input.on_key_event(PhysicalKey::Code(KeyCode::Space), winit::event::ElementState::Pressed);
+    ground_input.on_key_event(
+        PhysicalKey::Code(KeyCode::Space),
+        winit::event::ElementState::Pressed,
+    );
 
-    // Execute ground jump
-    ground_player.update(0.01, &ground_input, &[], &[], &[], &[], &[], &mut [], &mut []);
+    // Press Space to enter ground charge (clears wall-jump buffer immediately)
+    ground_player.update(0.01, &ground_input, &floor, &[], &[], &[], &[], &mut [], &mut []);
+    assert!(ground_player.is_charging_jump);
+    assert_eq!(ground_player.wall_jump_buffer_timer, 0.0);
+
+    // Release Space to execute ground jump
+    ground_input.clear_frame_edges();
+    ground_input.on_key_event(
+        PhysicalKey::Code(KeyCode::Space),
+        winit::event::ElementState::Released,
+    );
+    ground_player.update(0.01, &ground_input, &floor, &[], &[], &[], &[], &mut [], &mut []);
     assert_eq!(ground_player.jumps_count, 1);
     // Ground jump must clear both buffers
     assert_eq!(ground_player.jump_buffer_timer, 0.0);
     assert_eq!(ground_player.wall_jump_buffer_timer, 0.0);
     assert_eq!(ground_player.last_wall_dir, None);
 
-    // Next tick: player is airborne next to wall, Space remains held
+    // Next tick: player is airborne next to wall
     ground_input.clear_frame_edges();
-    ground_player.update(0.01, &ground_input, &[], &[], &[], &[], &[], &mut [], &mut []);
+    ground_player.update(0.01, &ground_input, &floor, &[], &[], &[], &[], &mut [], &mut []);
 
     // Wall jump must not trigger immediately after ground jump
     assert_eq!(ground_player.jumps_count, 1);

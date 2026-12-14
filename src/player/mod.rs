@@ -42,6 +42,10 @@ pub const RUN_ANIM_SPEED_THRESHOLD: f32 = 180.0;
 pub const JUMP_PREP_DURATION: f32 = 0.06;
 pub const DASH_FREEZE_DURATION: f32 = 0.15;
 
+// Experimental grounded charge-jump tuning constants
+pub const JUMP_CHARGE_MAX_TIME: f32 = 0.35;
+pub const JUMP_CHARGE_MIN_RATIO: f32 = 0.55;
+
 pub struct Player {
     pub pos: Vec2,
     pub prev_pos: Vec2,
@@ -83,6 +87,8 @@ pub struct Player {
     pub auto_bhop: bool,
     pub pending_sfx: Vec<SfxEvent>,
     pub jump_prep_timer: f32,
+    pub is_charging_jump: bool,
+    pub jump_charge_timer: f32,
     pub is_pushing_crate: bool,
     pub(crate) anim_timer: f32,
     pub(crate) anim_frame: usize,
@@ -134,6 +140,8 @@ impl Player {
             auto_bhop: true,
             pending_sfx: Vec::new(),
             jump_prep_timer: 0.0,
+            is_charging_jump: false,
+            jump_charge_timer: 0.0,
             is_pushing_crate: false,
             anim_timer: 0.0,
             anim_frame: 0,
@@ -184,6 +192,8 @@ impl Player {
         self.dash_crate_sfx_played = false;
         self.pending_sfx.clear();
         self.jump_prep_timer = 0.0;
+        self.is_charging_jump = false;
+        self.jump_charge_timer = 0.0;
         self.is_pushing_crate = false;
         self.anim_timer = 0.0;
         self.anim_frame = 0;
@@ -258,8 +268,8 @@ impl Player {
         let move_x = self.read_horizontal_input(input);
         self.apply_horizontal_movement(dt, move_x);
         let is_wall_sliding = self.apply_wall_interaction(dt, input, move_x);
-        self.try_jump_or_wall_jump(input, move_x, was_on_ice);
-        self.apply_gravity(dt, input, is_wall_sliding);
+        self.try_jump_or_wall_jump(dt, input, move_x, was_on_ice, one_way_platforms);
+        self.apply_gravity(dt, is_wall_sliding);
 
         // Capture vertical speed before collision zeros it to detect real landings
         let pre_move_vel_y = self.vel.y;

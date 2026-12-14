@@ -537,6 +537,8 @@ impl Game {
         self.player.dash_buffer_timer = 0.0;
         self.player.jump_buffer_timer = 0.0;
         self.player.wall_jump_buffer_timer = 0.0;
+        self.player.is_charging_jump = false;
+        self.player.jump_charge_timer = 0.0;
         self.player.wall_slide_timer = 0.0;
         self.player.wall_jump_lock_timer = 0.0;
         self.player.knockback_lock_timer = 0.0;

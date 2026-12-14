@@ -6,8 +6,8 @@ use crate::map::{InteractiveKind, InteractiveTile};
 use crate::physics::AABB;
 use super::{
     BEAST_DASH_DURATION_MULT, BEAST_DASH_SPEED_MULT, BEAST_JUMP_MULT, BEAST_SPEED_MULT,
-    DASH_FREEZE_DURATION, ICE_ACCEL, ICE_FRICTION, ICE_SPEED_MULT, JUMP_PREP_DURATION, Player,
-    PlayerForm, PlayerState, move_towards,
+    DASH_FREEZE_DURATION, ICE_ACCEL, ICE_FRICTION, ICE_SPEED_MULT, JUMP_CHARGE_MAX_TIME,
+    JUMP_CHARGE_MIN_RATIO, JUMP_PREP_DURATION, Player, PlayerForm, PlayerState, move_towards,
 };
 
 impl Player {
@@ -191,6 +191,9 @@ impl Player {
 
             self.dash_dir = requested_dir.signum();
             self.facing = self.dash_dir;
+            // Cancel any grounded jump charge so Shift always escapes crouch cleanly
+            self.is_charging_jump = false;
+            self.jump_charge_timer = 0.0;
             // Hold player mid-air for 150 ms so the 2-frame dash1 -> dash2 freeze animation reads clearly
             self.dash_freeze_timer = DASH_FREEZE_DURATION;
             self.jump_prep_timer = 0.0;
@@ -277,6 +280,15 @@ impl Player {
             || self.wall_jump_lock_timer > 0.0
             || self.knockback_lock_timer > 0.0
         {
+            return;
+        }
+
+        // Hold player stationary while charging a grounded jump, allowing direction aim
+        if self.is_charging_jump && self.grounded {
+            if move_x != 0.0 {
+                self.facing = move_x.signum();
+            }
+            self.vel.x = 0.0;
             return;
         }
 
@@ -391,14 +403,70 @@ impl Player {
         true
     }
 
-    //------------[Execute wall jump or ground/coyote/bhop jump]-------------------
+    //------------[Check whether player feet are resting directly on a one-way platform]-------------------
+    fn is_standing_on_one_way(&self, one_way_platforms: &[AABB]) -> bool {
+        if !self.grounded || one_way_platforms.is_empty() {
+            return false;
+        }
+        let foot_probe = AABB::from_pos_size(
+            Vec2::new(self.pos.x, self.pos.y + self.size.y),
+            Vec2::new(self.size.x, 1.0),
+        );
+        let bottom = self.pos.y + self.size.y;
+        one_way_platforms
+            .iter()
+            .any(|plat| bottom <= plat.min.y + 4.0 && foot_probe.overlaps(plat))
+    }
+
+    //------------[Launch player upward from a grounded charge jump with optional directional boost]-------------------
+    fn launch_charged_jump(&mut self, move_x: f32, charge_ratio: f32) {
+        let clamped_ratio = charge_ratio.clamp(0.0, 1.0);
+        let strength = JUMP_CHARGE_MIN_RATIO + (1.0 - JUMP_CHARGE_MIN_RATIO) * clamped_ratio;
+
+        if self.on_ice {
+            self.ice_jump_active = true;
+        }
+
+        // Grant immediate horizontal run-speed burst when holding A/D on release so gaps remain clearable
+        if move_x != 0.0 {
+            let dir = move_x.signum();
+            let ice_mult = if self.ice_jump_active {
+                ICE_SPEED_MULT
+            } else {
+                1.0
+            };
+            self.vel.x = dir * 250.0 * self.speed_multiplier() * ice_mult;
+            self.facing = dir;
+        } else {
+            self.vel.x = 0.0;
+        }
+
+        self.vel.y = -520.0 * self.jump_multiplier() * strength;
+        self.grounded = false;
+        self.is_charging_jump = false;
+        self.jump_charge_timer = 0.0;
+        self.coyote_timer = 0.0;
+        self.jump_prep_timer = 0.0;
+        self.jump_buffer_timer = 0.0;
+        self.wall_jump_buffer_timer = 0.0;
+        self.bhop_timer = 0.0;
+        self.is_bhopping = false;
+        self.jumps_count += 1;
+        self.pending_sfx.push(SfxEvent::Jump);
+    }
+
+    //------------[Execute wall jump, coyote air jump, or grounded charge jump]-------------------
     pub(super) fn try_jump_or_wall_jump(
         &mut self,
+        dt: f32,
         input: &InputState,
         move_x: f32,
         was_on_ice: bool,
+        one_way_platforms: &[AABB],
     ) {
         if self.dash_timer > 0.0 {
+            self.is_charging_jump = false;
+            self.jump_charge_timer = 0.0;
             return;
         }
 
@@ -411,6 +479,7 @@ impl Player {
             (false, false) => None,
         };
 
+        // 1. Mid-air wall jump stays immediate on Space press
         if self.wall_jump_buffer_timer > 0.0
             && !self.grounded
             && let Some(wall_dir) = wall_jump_dir
@@ -421,6 +490,8 @@ impl Player {
             self.facing = push_dir;
             self.wall_jump_lock_timer = 0.08;
             self.wall_slide_timer = 0.0;
+            self.is_charging_jump = false;
+            self.jump_charge_timer = 0.0;
             // Wall jumps skip JumpPrep and enter Jump immediately
             self.jump_prep_timer = 0.0;
             self.jump_buffer_timer = 0.0;
@@ -434,14 +505,72 @@ impl Player {
             return;
         }
 
-        let ground_jump_ready = (self.jump_buffer_timer > 0.0
-            && (self.grounded || self.coyote_timer > 0.0))
-            || (self.grounded && self.auto_bhop && input.is_pressed(Key::Jump));
-        if !ground_jump_ready {
+        // 2. Abort jump charge without launching if ground vanished beneath player
+        if self.is_charging_jump && !self.grounded {
+            self.is_charging_jump = false;
+            self.jump_charge_timer = 0.0;
             return;
         }
 
-        if self.on_ice || (self.coyote_timer > 0.0 && was_on_ice) {
+        // 3. Allow S + Space on a one-way platform to drop through cleanly instead of charging
+        if self.grounded
+            && input.is_pressed(Key::Down)
+            && self.is_standing_on_one_way(one_way_platforms)
+        {
+            self.is_charging_jump = false;
+            self.jump_charge_timer = 0.0;
+            self.jump_buffer_timer = 0.0;
+            self.wall_jump_buffer_timer = 0.0;
+            return;
+        }
+
+        // 4. Advance active grounded jump charge while Space is held, or launch on release
+        if self.is_charging_jump && self.grounded {
+            if move_x != 0.0 {
+                self.facing = move_x.signum();
+            }
+            if input.is_pressed(Key::Jump) {
+                self.vel.x = 0.0;
+                self.jump_charge_timer = (self.jump_charge_timer + dt).min(JUMP_CHARGE_MAX_TIME);
+                self.jump_buffer_timer = 0.0;
+                self.wall_jump_buffer_timer = 0.0;
+            } else {
+                let charge_ratio = self.jump_charge_timer / JUMP_CHARGE_MAX_TIME;
+                self.launch_charged_jump(move_x, charge_ratio);
+            }
+            return;
+        }
+
+        // 5. Enter grounded jump charge when Space is pressed or held on ground
+        if self.grounded {
+            let start_charge =
+                self.jump_buffer_timer > 0.0 || (self.auto_bhop && input.is_pressed(Key::Jump));
+            if start_charge {
+                if input.is_pressed(Key::Jump) {
+                    self.is_charging_jump = true;
+                    self.jump_charge_timer = 0.0;
+                    self.vel.x = 0.0;
+                    if move_x != 0.0 {
+                        self.facing = move_x.signum();
+                    }
+                    self.jump_buffer_timer = 0.0;
+                    self.wall_jump_buffer_timer = 0.0;
+                    self.is_bhopping = false;
+                    self.bhop_timer = 0.0;
+                } else {
+                    // Buffered tap released before landing executes an instant minimum-charge hop
+                    self.launch_charged_jump(move_x, 0.0);
+                }
+            }
+            return;
+        }
+
+        // 6. Airborne coyote-time jump stays immediate at full jump force
+        if !(self.jump_buffer_timer > 0.0 && self.coyote_timer > 0.0) {
+            return;
+        }
+
+        if was_on_ice {
             self.ice_jump_active = true;
         }
 
@@ -454,8 +583,7 @@ impl Player {
                 1.0
             };
 
-        let is_bhop_timing = (self.bhop_timer > 0.0 && self.is_bhopping)
-            || (self.auto_bhop && input.is_pressed(Key::Jump) && self.vel.x.abs() > 80.0);
+        let is_bhop_timing = self.bhop_timer > 0.0 && self.is_bhopping;
         if is_bhop_timing {
             let current_spd = self
                 .vel
@@ -482,7 +610,6 @@ impl Player {
         self.vel.y = -520.0 * self.jump_multiplier();
         self.grounded = false;
         self.coyote_timer = 0.0;
-        // Start short visual JumpPrep without delaying jump physics
         self.jump_prep_timer = JUMP_PREP_DURATION;
         self.jump_buffer_timer = 0.0;
         self.wall_jump_buffer_timer = 0.0;
@@ -491,17 +618,14 @@ impl Player {
         self.pending_sfx.push(SfxEvent::Jump);
     }
 
-    //------------[Apply variable-height jump and fall gravity curve]-------------------
-    pub(super) fn apply_gravity(&mut self, dt: f32, input: &InputState, is_wall_sliding: bool) {
+    //------------[Apply jump ascent and fall gravity curve without release-cut]-------------------
+    pub(super) fn apply_gravity(&mut self, dt: f32, is_wall_sliding: bool) {
         if self.dash_timer > 0.0 || is_wall_sliding {
             return;
         }
+        // Jump height is determined by ground charge duration, so ascending gravity stays constant
         let gravity = if self.vel.y < 0.0 {
-            if !input.is_pressed(Key::Jump) {
-                2400.0
-            } else {
-                1200.0
-            }
+            1200.0
         } else if self.vel.y < 200.0 {
             1350.0
         } else {
@@ -518,6 +642,12 @@ impl Player {
         solid_tiles: &[AABB],
         ice_tiles: &[AABB],
     ) {
+        if !self.grounded && self.is_charging_jump {
+            // Abort jump charge immediately if ground disappears underneath after collision
+            self.is_charging_jump = false;
+            self.jump_charge_timer = 0.0;
+        }
+
         if !was_grounded && self.grounded {
             self.jump_prep_timer = 0.0;
             if pre_move_vel_y > 30.0 {

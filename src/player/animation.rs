@@ -74,14 +74,16 @@ impl Player {
                 (false, false, _) => PlayerState::Fall,
             },
             (false, false, true) => match (
+                self.is_charging_jump,
                 self.is_pushing_crate,
                 self.vel.x.abs() >= RUN_ANIM_SPEED_THRESHOLD,
                 self.vel.x.abs() > 10.0,
             ) {
-                (true, _, _) => PlayerState::Push,
-                (false, true, _) => PlayerState::Run,
-                (false, false, true) => PlayerState::Walk,
-                (false, false, false) => PlayerState::Idle,
+                (true, _, _, _) => PlayerState::JumpPrep,
+                (false, true, _, _) => PlayerState::Push,
+                (false, false, true, _) => PlayerState::Run,
+                (false, false, false, true) => PlayerState::Walk,
+                (false, false, false, false) => PlayerState::Idle,
             },
         };
 

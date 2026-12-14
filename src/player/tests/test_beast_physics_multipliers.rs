@@ -1,14 +1,19 @@
 use glam::Vec2;
 use winit::keyboard::{KeyCode, PhysicalKey};
 use crate::engine::InputState;
+use crate::physics::AABB;
 use crate::player::{
-    Player, PlayerForm, PlayerState, BEAST_DASH_DURATION_MULT, BEAST_DASH_SPEED_MULT,
-    BEAST_JUMP_MULT, BEAST_SPEED_MULT,
+    BEAST_DASH_DURATION_MULT, BEAST_DASH_SPEED_MULT, BEAST_JUMP_MULT, BEAST_SPEED_MULT,
+    JUMP_CHARGE_MAX_TIME, Player, PlayerForm, PlayerState,
 };
 
 //------------[Verify The Beast Mode Movement Jump and Dash Multipliers]-------------------
 #[test]
 fn test_beast_physics_multipliers() {
+    let floor = vec![AABB::from_pos_size(
+        Vec2::new(0.0, 126.0),
+        Vec2::new(400.0, 32.0),
+    )];
     let mut player = Player::new_headless(Vec2::new(100.0, 100.0));
     player.form = PlayerForm::Beast;
 
@@ -16,11 +21,31 @@ fn test_beast_physics_multipliers() {
     let max_ground_speed = 250.0 * BEAST_SPEED_MULT;
     assert_eq!(max_ground_speed, 350.0);
 
-    // 2. Verify ground jump impulse with multiplier (-520 * 1.25 = -650, plus 12.0 ascending gravity)
+    // 2. Verify full charged ground jump impulse with multiplier (-520 * 1.25 = -650, plus 12.0 ascending gravity)
     player.grounded = true;
     let mut input = InputState::new();
-    input.on_key_event(PhysicalKey::Code(KeyCode::Space), winit::event::ElementState::Pressed);
-    player.update(0.01, &input, &[], &[], &[], &[], &[], &mut [], &mut []);
+    input.on_key_event(
+        PhysicalKey::Code(KeyCode::Space),
+        winit::event::ElementState::Pressed,
+    );
+    player.update(0.01, &input, &floor, &[], &[], &[], &[], &mut [], &mut []);
+    input.clear_frame_edges();
+    player.update(
+        JUMP_CHARGE_MAX_TIME,
+        &input,
+        &floor,
+        &[],
+        &[],
+        &[],
+        &[],
+        &mut [],
+        &mut [],
+    );
+    input.on_key_event(
+        PhysicalKey::Code(KeyCode::Space),
+        winit::event::ElementState::Released,
+    );
+    player.update(0.01, &input, &floor, &[], &[], &[], &[], &mut [], &mut []);
     assert_eq!(player.vel.y, -520.0 * BEAST_JUMP_MULT + 12.0);
 
     // 3. Verify wall jump impulse with multiplier (-500 * 1.25 = -625, plus 12.0 ascending gravity)

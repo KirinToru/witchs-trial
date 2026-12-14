@@ -13,7 +13,7 @@ fn test_player_audio_events_emitted() {
     let mut player = Player::new_headless(Vec2::new(100.0, 200.0 - 26.0));
     player.grounded = true;
 
-    // 1. Collect Moon item and jump simultaneously -> emits BeastTransform and Jump
+    // 1. Collect Moon item and charge/release jump -> emits BeastTransform and Jump
     let mut interactives = vec![InteractiveTile {
         pos: Vec2::new(96.0, 174.0),
         size: Vec2::new(32.0, 32.0),
@@ -35,8 +35,22 @@ fn test_player_audio_events_emitted() {
         &mut [],
         &mut interactives,
     );
-
     assert!(player.pending_sfx.contains(&SfxEvent::BeastTransform));
+
+    jump_input.clear_frame_edges();
+    jump_input.on_key_event(PhysicalKey::Code(KeyCode::Space), ElementState::Released);
+    player.update(
+        1.0 / 60.0,
+        &jump_input,
+        &floor,
+        &[],
+        &[],
+        &[],
+        &[],
+        &mut [],
+        &mut interactives,
+    );
+
     assert!(player.pending_sfx.contains(&SfxEvent::Jump));
     player.pending_sfx.clear();
 
