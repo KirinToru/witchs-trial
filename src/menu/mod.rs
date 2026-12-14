@@ -1,4 +1,4 @@
-//! Keyboard-driven menu screens, configuration settings, and pause overlay.
+//! Keyboard-driven menu screens, campaign start flow, settings, and pause overlay.
 
 pub mod render;
 pub mod types;
@@ -12,19 +12,21 @@ pub use types::FpsLockOption;
 
 use glam::Vec2;
 use crate::engine::{GraphicsBackendOption, InputState, Key, SfxEvent};
+use crate::map::{LevelConfig, normalize_map_path};
 
 pub struct MenuSystem {
     pub screen: MenuScreen,
     pub main_selected: usize,
-    pub map_selected: usize,
-    pub available_maps: Vec<String>,
-    pub selected_map_path: Option<String>,
     pub settings_selected: usize,
     pub complete_selected: usize,
     pub pause_selected: usize,
     pub settings_return_screen: MenuScreen,
     pub settings: GameSettings,
     pub initial_backend: GraphicsBackendOption,
+    pub level_config: LevelConfig,
+    pub start_map_path: String,
+    pub selected_map_path: Option<String>,
+    pub next_level_path: Option<String>,
     pub request_start_game: bool,
     pub request_restart_level: bool,
     pub request_resume_game: bool,
@@ -59,31 +61,26 @@ fn step_cursor(
 }
 
 impl MenuSystem {
-    //------------[Scan available map files from disk and embedded bundle]-------------------
-    pub fn refresh_maps(&mut self) {
-        self.available_maps = crate::engine::assets::list_maps();
-        let total_items = self.available_maps.len() + 1;
-        if self.map_selected >= total_items {
-            self.map_selected = 0;
-        }
-    }
-
-    //------------[Create menu system with persisted settings]-------------------
+    //------------[Create menu system with persisted settings and levels.cfg]-------------------
     pub fn new() -> Self {
         let loaded_settings = GameSettings::load_or_default();
         let initial_backend = loaded_settings.graphics_backend;
-        let mut menu = Self {
+        let level_config = LevelConfig::load_or_default();
+        let start_map_path = level_config.start_map();
+
+        Self {
             screen: MenuScreen::Main,
             main_selected: 0,
-            map_selected: 0,
-            available_maps: Vec::new(),
-            selected_map_path: None,
             settings_selected: 0,
             complete_selected: 0,
             pause_selected: 0,
             settings_return_screen: MenuScreen::Main,
             settings: loaded_settings,
             initial_backend,
+            level_config,
+            start_map_path,
+            selected_map_path: None,
+            next_level_path: None,
             request_start_game: false,
             request_restart_level: false,
             request_resume_game: false,
@@ -91,9 +88,15 @@ impl MenuSystem {
             settings_changed: false,
             level_stats: None,
             pending_sfx: Vec::new(),
-        };
-        menu.refresh_maps();
-        menu
+        }
+    }
+
+    //------------[Override campaign starting map from developer CLI --map flag]-------------------
+    pub fn set_start_map_override(&mut self, map_arg: &str) {
+        let normalized = normalize_map_path(map_arg);
+        if !normalized.is_empty() {
+            self.start_map_path = normalized;
+        }
     }
 
     //------------[Build ordered list of currently visible settings rows]-------------------
@@ -196,16 +199,15 @@ impl MenuSystem {
         self.settings.save();
     }
 
-    //------------[Handle main menu keyboard navigation]-------------------
+    //------------[Handle main menu keyboard navigation and direct campaign launch]-------------------
     fn update_main_screen(&mut self, input: &InputState) {
         step_cursor(&mut self.main_selected, 3, input, &mut self.pending_sfx);
         if input.is_just_pressed(Key::Confirm) {
             self.pending_sfx.push(SfxEvent::MenuConfirm);
             match self.main_selected {
                 0 => {
-                    self.refresh_maps();
-                    self.screen = MenuScreen::MapSelect;
-                    self.map_selected = 0;
+                    self.selected_map_path = Some(self.start_map_path.clone());
+                    self.request_start_game = true;
                 }
                 1 => {
                     self.settings_return_screen = MenuScreen::Main;
@@ -215,26 +217,6 @@ impl MenuSystem {
                 2 => self.request_exit = true,
                 _ => {}
             }
-        }
-    }
-
-    //------------[Handle map selection screen navigation]-------------------
-    fn update_map_select_screen(&mut self, input: &InputState) {
-        let total_items = self.available_maps.len() + 1;
-        step_cursor(&mut self.map_selected, total_items, input, &mut self.pending_sfx);
-
-        if input.is_just_pressed(Key::Confirm) {
-            self.pending_sfx.push(SfxEvent::MenuConfirm);
-            if let Some(chosen_file) = self.available_maps.get(self.map_selected) {
-                self.selected_map_path = Some(format!("assets/maps/{}", chosen_file));
-                self.request_start_game = true;
-            } else {
-                self.screen = MenuScreen::Main;
-            }
-        }
-        if input.is_just_pressed(Key::Escape) {
-            self.pending_sfx.push(SfxEvent::MenuMove);
-            self.screen = MenuScreen::Main;
         }
     }
 
@@ -311,20 +293,38 @@ impl MenuSystem {
         }
     }
 
-    //------------[Handle level complete screen navigation]-------------------
+    //------------[Handle level complete screen navigation with optional Next Level]-------------------
     fn update_level_complete_screen(&mut self, input: &InputState) {
-        step_cursor(&mut self.complete_selected, 3, input, &mut self.pending_sfx);
+        let has_next = self.next_level_path.is_some();
+        let total_items = if has_next { 3 } else { 2 };
+        if self.complete_selected >= total_items {
+            self.complete_selected = 0;
+        }
+
+        step_cursor(
+            &mut self.complete_selected,
+            total_items,
+            input,
+            &mut self.pending_sfx,
+        );
         if input.is_just_pressed(Key::Confirm) {
             self.pending_sfx.push(SfxEvent::MenuConfirm);
-            match self.complete_selected {
-                0 => self.request_restart_level = true,
-                1 => {
-                    self.refresh_maps();
-                    self.screen = MenuScreen::MapSelect;
-                    self.map_selected = 0;
+            if has_next {
+                match self.complete_selected {
+                    0 => {
+                        self.selected_map_path = self.next_level_path.clone();
+                        self.request_start_game = true;
+                    }
+                    1 => self.request_restart_level = true,
+                    2 => self.screen = MenuScreen::Main,
+                    _ => {}
                 }
-                2 => self.screen = MenuScreen::Main,
-                _ => {}
+            } else {
+                match self.complete_selected {
+                    0 => self.request_restart_level = true,
+                    1 => self.screen = MenuScreen::Main,
+                    _ => {}
+                }
             }
         }
         if input.is_just_pressed(Key::Escape) {
@@ -343,7 +343,6 @@ impl MenuSystem {
 
         match self.screen {
             MenuScreen::Main => self.update_main_screen(input),
-            MenuScreen::MapSelect => self.update_map_select_screen(input),
             MenuScreen::Settings => self.update_settings_screen(input),
             MenuScreen::Pause => self.update_pause_screen(input),
             MenuScreen::LevelComplete => self.update_level_complete_screen(input),

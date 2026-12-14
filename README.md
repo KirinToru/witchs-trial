@@ -8,19 +8,21 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 
 - Pure 2D platformer kinematics featuring variable jump heights, coyote time, jump buffering, wall sliding, air dashing with smooth taper, and bunny hop momentum chaining.
 - Data-driven per-animation character PNG strips in `assets/player/witch/` (`idle`, `walk`, `run`, `crouch`, `jump`, `fall`, `dash`, `slide`, `push`, `36x36` px cells rendered at `40x40` px) plus optional `assets/player/beast/` overrides and editable `anim.cfg` timings, with automatic frame count and alpha-channel bounds detection (`Idle` blinking `2.40s`/`0.15s`, `Walk` < 180 px/s, 6-frame `Run` >= 180 px/s at `0.048s`/frame, `Push`, `JumpPrep`, `Jump`, `Fall`, `WallSlide`, `0.15s` `DashFreeze` `dash1` -> `dash2`, and `Dash` holding `crouch.png`).
-- Playable levels in `assets/maps/`: `demo.tmx` alongside test map `test_func.tmx`, loaded with a data-driven `.tsx` tileset parser (`ts_castle`, `ts_castle_extra`, `ts_bricks`, `ts_prototype`, `ts_main`, and any future external or embedded Tiled tilesets) where non-collectible technical `ts_main` tiles remain hidden outside `F3` debug mode, while active pushable crates (`ts_main` tile 10) and uncollected `Moon` items (`ts_main` tile 1) render directly from `ts_main.png`.
+- Playable campaign configured via `assets/maps/levels.cfg` (`start=demo.tmx` plus optional `next.<map>=<next_map>` progression; `PLAY` launches directly without a `Map Select` screen, while developers can pass `--map <name>` / `-m <name>` to load any map directly). Ships with `demo.tmx` (`107x30`) and the connected secret room `secret.tmx` (`30x10`), loaded with a data-driven `.tsx` tileset parser (`ts_castle`, `ts_castle_extra`, `ts_bricks`, `ts_prototype`, `ts_main`, and any future external or embedded Tiled tilesets) where non-collectible technical `ts_main` tiles remain hidden outside `F3` debug mode, while active pushable crates (`ts_main` tile 10) and uncollected `Moon` items (`ts_main` tile 1) render directly from `ts_main.png`.
+- Inter-room doors (`ts_main` tile 4 + Tiled `<objectgroup>` objects with `Class = door` and `door_id` / `target_map` / `target_door` properties) supporting `[W]` fade transitions between rooms with full per-room state persistence (collected Moons, crate positions, active Beast form, and multi-room checkpoint snapshots).
+- Animated non-colliding Cat NPC (`ts_main` tile 2, `assets/npc/ss_cat.png`, `assets/npc/cat_lines.cfg`): loops through 15-frame idle animation in the lit `World` pass and displays rising, fading, no-immediate-repeat speech lines in `Overlay` on `[W]`.
 - Strict wall-jump limit preventing continuous climbing on the same vertical wall surface until grounded.
 - The Beast transformation: collecting the Moon transforms the player into The Beast, granting increased speed and jump force, wall sticking, and 2.0s invulnerability (i-frames) with knockback on spike damage instead of instant death.
 - Ice tile mechanics: slippery surfaces with low friction and acceleration, maintaining full horizontal momentum upon airborne jump.
 - Pushable crates (`PushableBox`): 2D physics with sub-stepping, realistic friction slide deceleration upon key release, flush (`0.0 px` gap) chain pushing and collisions, and treating `Spike` and `Void` colliders as solid blocks without disappearing.
-- `512x288` (16:9) aspect-preserving world camera paired with a `640x360` UI camera, lightweight 2D point lighting in WGSL (player aura, pale-yellow uncollected Moon glow, `ts_main` tile 6 lamps, and Tiled `<objectgroup>` `light` objects), and selectable retro post-processing shaders (`Shader: PSX / CRT / OFF` in Settings): classic PlayStation 1 (PSX) 15-bit RGB555 quantization with 4x4 Bayer dithering and soft scanlines, an aggressive CRT mode with gentle screen curvature, RGB chromatic aberration, strong 288-row scanlines, vertical RGB phosphor mask, 12-bit dithering, and deeper vignette, or OFF for crisp raw pixel art (with 2D point lighting active during gameplay).
+- `512x288` (16:9) aspect-preserving world camera paired with a `640x360` UI camera, repeating parallax background (`BG_PARALLAX_FACTOR = 0.30` with interpolated camera UV wrapping), lightweight 2D point lighting in WGSL (player aura, pale-yellow uncollected Moon glow, `ts_main` tile 6 lamps, and Tiled `<objectgroup>` `light` objects), and selectable retro post-processing shaders (`Shader: PSX / CRT / OFF` in Settings): classic PlayStation 1 (PSX) 15-bit RGB555 quantization with 4x4 Bayer dithering and soft scanlines, an aggressive CRT mode with gentle screen curvature, RGB chromatic aberration, strong 288-row scanlines, vertical RGB phosphor mask, 12-bit dithering, and deeper vignette, or OFF for crisp raw pixel art (with 2D point lighting active during gameplay).
 - Sub-stepped discrete AABB collision detection and merged horizontal collider generation to prevent ghost vertex snagging.
 - Custom rendering pipeline built on `wgpu`, supporting Vulkan, DirectX 12, Metal, and OpenGL.
 - Disk-and-embedded audio subsystem powered by `rodio 0.23.0` (`wav`/`vorbis`), supporting looping menu/level music via `Decoder::new_looped` with exact-position pause/resume, 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), independent `Music Volume` / `SFX Volume` sliders (0-100%), and silent headless fallback.
 - Interactive in-world notes (`NoteObject`) parsed from Tiled `<objectgroup>` layers and checkpoints: `[W]` prompts appear above nearby notes and checkpoints; pressing `W` opens notes while cleanly pausing simulation (supporting optional `assets/ui/note_paper.png` override) or saves the checkpoint position, active Witch/Beast form, and world snapshot (collected Moons and pushable crate states) across respawns.
 - Standalone single-executable distribution via `include_dir`: all `assets/` are compiled directly into the binary with optional local disk override support and `settings.cfg` stored alongside the executable.
 - Fixed-timestep physics simulation with configurable tick rates (30 Hz to 300 Hz) and sub-frame interpolation, alongside dynamic timestep mode.
-- Full keyboard navigation across Main, Map Select, Settings, Pause, and Level Complete screens.
+- Full keyboard navigation across Main, Settings, Pause, and Level Complete screens.
 
 ## Controls
 
@@ -29,9 +31,8 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 | `A` / `D` or `Left` / `Right` | Move Left / Right |
 | `Space` | Jump / Wall Jump / Bunny Hop / Close open note |
 | `Shift` | Air Dash |
-| `S` or `Down` | Drop through one-way platforms |
-| `W` | Interact with checkpoints, open/close notes, and navigate up in menus |
-| `Up` | Navigate up in menus |
+| `S` or `Down` | Drop through one-way platforms, slide down wall in Beast form, and navigate down in menus |
+| `W` or `Up` | Interact with doors, checkpoints, notes, Cat NPCs, and navigate up in menus |
 | `Enter` | Confirm menu selection / Close open note |
 | `R` | Hold to restart level from beginning |
 | `F3` | Toggle Diagnostic HUD, collider overlays, and hidden `ts_main` functional tiles |
@@ -43,7 +44,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 The project enforces strict code quality and unit test coverage adhering to the 1-test-per-file standard:
 
 ```bash
-# Run all 82 unit tests (engine: 9, game: 4, map: 11, menu: 13, physics: 5, player: 40)
+# Run all 87 unit tests (engine: 10, game: 7, map: 12, menu: 13, physics: 5, player: 40)
 cargo test
 
 # Run strict linter checks

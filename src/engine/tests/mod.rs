@@ -7,3 +7,4 @@ mod test_light_culling_and_cap;
 mod test_frame_composite_plan;
 mod test_frame_limiter_adaptive_margin;
 mod test_music_pause_resume_position;
+mod test_arrow_keys_match_wasd_bindings;

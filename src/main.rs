@@ -31,7 +31,8 @@ use crate::engine::{
     AudioSystem, FrameLimiter, GraphicsBackendOption, InputState, Key, MusicTrack, TimeAccumulator,
     UI_VIEWPORT_SIZE, WgpuRenderer,
 };
-use crate::game::Game;
+use crate::game::{Game, PendingMapTransition};
+use crate::map::{TmxMap, normalize_map_path};
 use crate::menu::{LevelStats, MenuScreen, MenuSystem, TimestepMode, WindowDisplayMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,11 +78,29 @@ impl App {
         None
     }
 
-    //------------[Create application instance with saved settings and audio]-------------------
+    //------------[Parse optional developer CLI map override flag (--map / -m)]-------------------
+    fn parse_cli_map() -> Option<String> {
+        let args: Vec<String> = std::env::args().collect();
+        for pair in args.windows(2) {
+            if pair[0] == "--map" || pair[0] == "-m" {
+                let normalized = normalize_map_path(&pair[1]);
+                if !normalized.is_empty() {
+                    return Some(normalized);
+                }
+            }
+        }
+        None
+    }
+
+    //------------[Create application instance with saved settings, CLI overrides, and audio]-------------------
     pub fn new() -> Self {
         let mut menu = MenuSystem::new();
         if let Some(backend) = Self::parse_cli_backend() {
             menu.settings.graphics_backend = backend;
+        }
+        if let Some(cli_map) = Self::parse_cli_map() {
+            log::info!("Developer CLI --map override active: {}", cli_map);
+            menu.set_start_map_override(&cli_map);
         }
         let initial_hz = menu.settings.timestep_mode.hz().unwrap_or(60.0);
 
@@ -279,24 +298,28 @@ impl App {
 
         if self.menu.request_start_game {
             if let (Some(game), Some(renderer)) = (&mut self.game, &self.renderer)
-                && let Some(map_path) = &self.menu.selected_map_path
-                && let Err(err) = game.change_map(map_path, renderer)
+                && let Some(map_path) = self.menu.selected_map_path.clone()
+                && let Err(err) = game.change_map(&map_path, renderer)
             {
                 log::error!("Error loading map {}: {}", map_path, err);
             }
             self.sync_game_settings();
-            if let Some(game) = &mut self.game {
-                game.full_restart();
-            }
             self.state = AppState::Playing;
             self.time.reset_accumulator();
         }
 
         if self.menu.request_restart_level {
-            self.sync_game_settings();
-            if let Some(game) = &mut self.game {
-                game.full_restart();
+            if let (Some(game), Some(renderer)) = (&mut self.game, &self.renderer) {
+                if game.current_map_path != game.entry_map_path {
+                    let entry = game.entry_map_path.clone();
+                    if let Err(err) = game.change_map(&entry, renderer) {
+                        log::error!("Error reloading entry map {}: {}", entry, err);
+                    }
+                } else {
+                    game.full_restart();
+                }
             }
+            self.sync_game_settings();
             self.state = AppState::Playing;
             self.time.reset_accumulator();
         }
@@ -326,7 +349,56 @@ impl App {
         false
     }
 
-    //------------[Advance gameplay simulation, note pause, and level completion checks]-------------------
+    //------------[Execute any deferred room, checkpoint, or restart map transition]-------------------
+    fn process_pending_map_transition(&mut self) {
+        let transition = self
+            .game
+            .as_mut()
+            .and_then(|game| game.pending_map_transition.take());
+        let (Some(transition), Some(game), Some(renderer)) =
+            (transition, &mut self.game, &self.renderer)
+        else {
+            return;
+        };
+
+        match transition {
+            PendingMapTransition::Door {
+                target_map,
+                target_door,
+            } => match TmxMap::load_from_file(&target_map, renderer) {
+                Ok(new_map) => game.apply_door_transition(new_map, target_map, &target_door),
+                Err(err) => {
+                    log::error!("Failed to load door target map {}: {}", target_map, err);
+                    game.fade_alpha = 0.0;
+                }
+            },
+            PendingMapTransition::CheckpointMap { target_map } => {
+                match TmxMap::load_from_file(&target_map, renderer) {
+                    Ok(new_map) => game.apply_checkpoint_map_transition(new_map, target_map),
+                    Err(err) => {
+                        log::error!(
+                            "Failed to load checkpoint target map {}: {}",
+                            target_map,
+                            err
+                        );
+                        game.fade_alpha = 0.0;
+                    }
+                }
+            }
+            PendingMapTransition::FullRestart { target_map } => {
+                match TmxMap::load_from_file(&target_map, renderer) {
+                    Ok(new_map) => game.apply_full_restart_map(new_map, target_map),
+                    Err(err) => {
+                        log::error!("Failed to load restart entry map {}: {}", target_map, err);
+                        game.fade_alpha = 0.0;
+                    }
+                }
+            }
+        }
+        self.time.reset_accumulator();
+    }
+
+    //------------[Advance gameplay simulation, note pause, transitions, and level completion checks]-------------------
     fn handle_playing_update(&mut self, frame_duration: f32) {
         let (note_open, level_just_finished) = self
             .game
@@ -343,6 +415,11 @@ impl App {
                     jumps: game.player.jumps_count,
                     dashes: game.player.dashes_count,
                 });
+                self.menu.next_level_path = self
+                    .menu
+                    .level_config
+                    .next_map_for(&game.current_map_path);
+                self.menu.complete_selected = 0;
             }
             self.menu.screen = MenuScreen::LevelComplete;
             self.state = AppState::Menu;
@@ -385,6 +462,7 @@ impl App {
                 }
                 self.drain_player_sfx();
                 self.input.clear_frame_edges();
+                self.process_pending_map_transition();
             }
             mode => {
                 if let Some(hz) = mode.hz() {
@@ -392,14 +470,18 @@ impl App {
                 }
                 let dt = self.time.dt();
                 while self.time.step() {
-                    let opened_note = if let Some(game) = &mut self.game {
+                    let (opened_note, has_transition) = if let Some(game) = &mut self.game {
                         game.update(dt, &self.input);
-                        game.is_note_open()
+                        (game.is_note_open(), game.pending_map_transition.is_some())
                     } else {
-                        false
+                        (false, false)
                     };
                     self.drain_player_sfx();
                     self.input.clear_frame_edges();
+                    if has_transition {
+                        self.process_pending_map_transition();
+                        break;
+                    }
                     if opened_note {
                         self.time.reset_accumulator();
                         break;
@@ -518,12 +600,7 @@ impl ApplicationHandler for App {
             renderer.resize(current_size);
         }
 
-        let default_map = self
-            .menu
-            .available_maps
-            .first()
-            .map(|name| format!("assets/maps/{}", name))
-            .unwrap_or_else(|| "assets/maps/demo.tmx".to_string());
+        let default_map = self.menu.start_map_path.clone();
 
         let mut game = match Game::new(&default_map, &renderer) {
             Ok(g) => g,

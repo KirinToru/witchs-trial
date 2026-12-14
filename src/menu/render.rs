@@ -167,7 +167,6 @@ impl MenuSystem {
 
         match self.screen {
             MenuScreen::Main => self.render_main_screen(renderer, viewport_size),
-            MenuScreen::MapSelect => self.render_map_select_screen(renderer, viewport_size),
             MenuScreen::Settings => self.render_settings_screen(renderer, viewport_size),
             MenuScreen::LevelComplete => self.render_level_complete_screen(renderer, viewport_size),
             MenuScreen::Pause => self.render_pause_screen(renderer, viewport_size),
@@ -188,7 +187,7 @@ impl MenuSystem {
         draw_centered_options(
             renderer,
             viewport_size.x,
-            &["START GAME", "SETTINGS", "EXIT"],
+            &["PLAY", "SETTINGS", "EXIT"],
             self.main_selected,
             OptionListLayout {
                 start_y: 150.0,
@@ -202,85 +201,6 @@ impl MenuSystem {
             viewport_size,
             "[W / S] Navigate  |  [ENTER / SPACE] Select",
             30.0,
-            [0.45, 0.45, 0.55, 0.70],
-        );
-    }
-
-    //------------[Render map selection screen]-------------------
-    fn render_map_select_screen(&self, renderer: &mut WgpuRenderer, viewport_size: Vec2) {
-        draw_centered_title(
-            renderer,
-            viewport_size.x,
-            "SELECT MAP",
-            35.0,
-            1.8,
-            [0.98, 0.16, 0.16, 1.0],
-            Some([0.25, 0.02, 0.02, 0.9]),
-        );
-
-        let panel_w = 460.0;
-        let total_items = self.available_maps.len() + 1;
-        let row_spacing = 30.0;
-        let panel_h = (total_items as f32 * row_spacing + 36.0).clamp(160.0, 260.0);
-        let panel_x = (viewport_size.x - panel_w) * 0.5;
-        let panel_y = 75.0;
-
-        renderer.draw_debug_box(
-            Vec2::new(panel_x, panel_y),
-            Vec2::new(panel_w, panel_h),
-            [0.05, 0.06, 0.09, 0.88],
-            [0.30, 0.45, 0.65, 0.75],
-        );
-
-        let opt_scale = 0.95;
-        let row_start_y = panel_y + 18.0;
-        let row_layout = PanelRowLayout {
-            panel_x,
-            panel_w,
-            pad_y: 4.0,
-            scale: opt_scale,
-        };
-
-        if self.available_maps.is_empty() {
-            let empty_msg = "< No maps found in assets/maps >";
-            let w = empty_msg.len() as f32 * 8.0 * opt_scale;
-            renderer.draw_debug_text(
-                empty_msg,
-                Vec2::new((viewport_size.x - w) * 0.5, row_start_y),
-                [0.85, 0.45, 0.45, 0.9],
-                opt_scale,
-            );
-        } else {
-            for (idx, map_name) in self.available_maps.iter().enumerate() {
-                let y = row_start_y + idx as f32 * row_spacing;
-                let clean_name = map_name.strip_suffix(".tmx").unwrap_or(map_name.as_str());
-                draw_panel_row(
-                    renderer,
-                    row_layout,
-                    y,
-                    clean_name,
-                    self.map_selected == idx,
-                    [0.72, 0.72, 0.80, 0.85],
-                );
-            }
-        }
-
-        let back_idx = self.available_maps.len();
-        let back_y = row_start_y + back_idx as f32 * row_spacing;
-        draw_panel_row(
-            renderer,
-            row_layout,
-            back_y,
-            "< Back to Main Menu >",
-            self.map_selected == back_idx,
-            [0.65, 0.65, 0.72, 0.80],
-        );
-
-        draw_centered_footer(
-            renderer,
-            viewport_size,
-            "[W / S] Select  |  [ENTER] Launch  |  [ESC] Back",
-            25.0,
             [0.45, 0.45, 0.55, 0.70],
         );
     }
@@ -444,10 +364,15 @@ impl MenuSystem {
             );
         }
 
+        let options: &[&str] = if self.next_level_path.is_some() {
+            &["NEXT LEVEL", "PLAY AGAIN", "MAIN MENU"]
+        } else {
+            &["PLAY AGAIN", "MAIN MENU"]
+        };
         draw_centered_options(
             renderer,
             viewport_size.x,
-            &["RESTART LEVEL", "SELECT MAP", "MAIN MENU"],
+            options,
             self.complete_selected,
             OptionListLayout {
                 start_y: 195.0,

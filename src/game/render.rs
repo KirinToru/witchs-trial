@@ -9,13 +9,32 @@ use super::Game;
 
 // Pale-yellow moonlight color emitted by uncollected Moon collectibles
 pub(crate) const MOON_LIGHT_COLOR: [f32; 3] = [1.0, 0.96, 0.62];
+// Background tile scale in world pixels (matches existing 64 px visual brick scale)
+pub(crate) const BG_TILE_SIZE: f32 = 64.0;
+// Background parallax ratio relative to camera movement (0.0 = static, 1.0 = world-locked)
+pub(crate) const BG_PARALLAX_FACTOR: f32 = 0.30;
+
+//------------[Compute repeating background UV window with fractional camera parallax]-------------------
+pub(crate) fn compute_bg_uv(
+    camera_pos: Vec2,
+    viewport_size: Vec2,
+    tile_size: f32,
+    parallax: f32,
+) -> (Vec2, Vec2) {
+    let safe_tile = tile_size.max(1.0);
+    let raw_min = (camera_pos * parallax) / safe_tile;
+    // Wrap UV origin into [0, 1) to prevent float precision drift across large maps
+    let uv_min = Vec2::new(raw_min.x.rem_euclid(1.0), raw_min.y.rem_euclid(1.0));
+    let uv_max = uv_min + viewport_size / safe_tile;
+    (uv_min, uv_max)
+}
 
 impl Game {
     //------------[Render full game frame across World, Overlay, and Ui phases]-------------------
     pub fn render(&self, renderer: &mut WgpuRenderer, alpha: f32) {
         self.render_world(renderer, alpha);
-        // Route F3 world boxes and open notes through Overlay so they stay bright and get PSX/CRT
-        if self.debug_mode || self.is_note_open() {
+        // Route F3 world boxes, open notes, and cat speech through Overlay for 100% brightness + PSX/CRT
+        if self.debug_mode || self.is_note_open() || self.has_active_cat_speech() {
             renderer.begin_overlay_phase();
             self.render_overlay(renderer, alpha);
         }
@@ -69,14 +88,18 @@ impl Game {
         let lights = self.collect_world_lights(alpha);
         renderer.set_world_lights(true, interp_camera, self.viewport_size, &lights);
 
-        // Background tiled seamlessly across the 512x288 viewport
+        // Background tiled seamlessly across the 512x288 viewport with smooth camera parallax
         if let Some(bg_texture) = &self.bg_texture {
-            let bg_tile_size = 64.0;
-            let uv_max = self.viewport_size / bg_tile_size;
+            let (uv_min, uv_max) = compute_bg_uv(
+                interp_camera,
+                self.viewport_size,
+                BG_TILE_SIZE,
+                BG_PARALLAX_FACTOR,
+            );
             renderer.draw_texture_rect(
                 interp_camera,
                 self.viewport_size,
-                Vec2::ZERO,
+                uv_min,
                 uv_max,
                 bg_texture.id,
                 &bg_texture.bind_group,
@@ -144,9 +167,28 @@ impl Game {
             }
         }
 
+        // Animated CatNpc sprites rendered in World phase so 2D lighting and PSX/CRT apply naturally
+        if let Some(sheet) = &self.cat_sprite {
+            let total_cols = sheet.frame_count.max(1) as f32;
+            for cat in &self.cats {
+                let col = (cat.anim_frame % sheet.frame_count.max(1)) as f32;
+                let u0 = col / total_cols;
+                let u1 = (col + 1.0) / total_cols;
+                renderer.draw_texture_rect(
+                    cat.pos,
+                    cat.size,
+                    Vec2::new(u0, 0.0),
+                    Vec2::new(u1, 1.0),
+                    sheet.texture.id,
+                    &sheet.texture.bind_group,
+                    [1.0, 1.0, 1.0, 1.0],
+                );
+            }
+        }
+
         self.player.render(renderer, alpha);
 
-        // Blackout restart fade rendered in world phase so PSX/CRT post-processing applies
+        // Blackout restart / door transition fade rendered in world phase so PSX/CRT applies
         if self.fade_alpha > 0.005 {
             renderer.draw_quad(
                 interp_camera,
@@ -155,10 +197,13 @@ impl Game {
             );
         }
 
-        // Draw [W] prompts over nearby notes and checkpoints while no note is open
-        if self.active_note.is_none() {
+        // Draw [W] prompts over nearby notes, doors, checkpoints, and silent cats while no note is open
+        if self.active_note.is_none() && self.pending_door_fade.is_none() {
             if let Some(note) = self.nearby_note.and_then(|idx| self.map.notes.get(idx)) {
                 Self::draw_interact_badge(renderer, note.pos, note.size);
+            }
+            if let Some(door) = self.nearby_door.and_then(|idx| self.map.doors.get(idx)) {
+                Self::draw_interact_badge(renderer, door.pos, door.size);
             }
             if let Some(item) = self
                 .nearby_checkpoint
@@ -166,16 +211,24 @@ impl Game {
             {
                 Self::draw_interact_badge(renderer, item.pos, item.size);
             }
+            if let Some(cat) = self.nearby_cat.and_then(|idx| self.cats.get(idx))
+                && cat.speech_text.is_none()
+            {
+                Self::draw_interact_badge(renderer, cat.pos, cat.size);
+            }
         }
     }
 
-    //------------[Render full-brightness F3 world overlays and note panel for PSX/CRT pass]-------------------
+    //------------[Render full-brightness F3 world overlays, cat speech, and note panel for PSX/CRT pass]-------------------
     pub fn render_overlay(&self, renderer: &mut WgpuRenderer, alpha: f32) {
-        if !self.debug_mode && !self.is_note_open() {
+        if !self.debug_mode && !self.is_note_open() && !self.has_active_cat_speech() {
             return;
         }
         if self.debug_mode {
             self.render_debug_world_overlays(renderer, alpha);
+        }
+        if self.has_active_cat_speech() {
+            self.render_cat_speech_overlays(renderer, alpha);
         }
         if let Some(note) = self.active_note.and_then(|idx| self.map.notes.get(idx)) {
             self.render_note_overlay(renderer, note);
@@ -260,6 +313,19 @@ impl Game {
                     note.size,
                     [0.75, 0.40, 0.95, 0.18],
                     [0.88, 0.58, 1.00, 0.85],
+                );
+            }
+        }
+
+        // Door transition zones (bright cyan)
+        for door in &self.map.doors {
+            let d_box = AABB::from_pos_size(door.pos, door.size);
+            if view_box.overlaps(&d_box) {
+                renderer.draw_debug_box(
+                    door.pos,
+                    door.size,
+                    [0.10, 0.88, 0.95, 0.22],
+                    [0.25, 0.98, 1.00, 0.95],
                 );
             }
         }

@@ -7,13 +7,13 @@ Character Art & Animations
 --------------------------
 - Player character sprites and animations (The Witch & The Beast) by CrameSad
 
-Environment Tilesets & Mob Art
+Environment Tilesets & NPC Art
 ------------------------------
 - assets/tilesets/ts_castle.png, assets/tilesets/ts_castle_extra.png
   "2D Platformer Tiles - Castle" by gtajima
   Source: itch.io - https://gtajima.itch.io/2d-platformer-tiles-castle
 
-- assets/mob/ss_cat.png
+- assets/npc/ss_cat.png
   "Evil Black Cat" by mirquiso
   Source: itch.io - https://mirquiso.itch.io/evil-black-cat
 

@@ -4,10 +4,11 @@
 
 Navigate through precision platforming maps, avoid lethal void tiles and hazards, solve movement puzzles with pushable crates, activate checkpoints, and touch the level exit portal.
 
-### Available Maps (`assets/maps/`)
+### Campaign & Maps (`assets/maps/`)
 
-- `demo.tmx` - playable demonstration level combining movement challenges, interactive notes, crates, castle visuals, and hazards.
-- `test_func.tmx` - targeted test map for gameplay mechanics and functional tiles.
+- `levels.cfg` - configures the campaign start map (`start=demo.tmx`) launched directly from `PLAY` and optional `next.<map>=<next_map>` progression shown as `NEXT LEVEL` on `Level Complete`.
+- `demo.tmx` - playable demonstration level (`107x30`) combining movement challenges, interactive notes, crates, castle visuals, hazards, and a hidden door leading to `secret.tmx`.
+- `secret.tmx` - connected secret room (`30x10`) featuring the animated Cat NPC, pushable crates, thank-you note, and return door back to `demo.tmx` (any map can also be launched directly via developer CLI flag `--map <map.tmx>` or `-m <map.tmx>`).
 
 ### Mechanics and Entities
 
@@ -35,11 +36,13 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
    - Realistic friction slide deceleration: releasing the push key allows the crate to smoothly coast and decelerate under ground or ice friction.
    - Crates treat both `Spike` and `Void` colliders as solid blocks (without disappearing), safely resting on top or stopping at their sides.
 
-5. **Interactive Notes (`NoteObject`) & Checkpoints**:
+5. **Interactive Notes (`NoteObject`), Doors (`DoorObject`), Checkpoints & Cat NPCs (`CatNpc`)**:
    - Readable instructional panels placed in Tiled `<objectgroup>` layers.
-   - Standing near a note or checkpoint displays a `[W]` world prompt above it; pressing `W` near a note opens the centered note panel and pauses simulation timers cleanly, while pressing `W` near a checkpoint sets the respawn point and saves the current form (Witch or The Beast) along with the current map world snapshot (collected Moons and pushable crate states) for subsequent respawns.
-   - Press `W`, `Space`, `Enter`, or `Esc` to close the panel and resume play.
-   - Renders with optional `assets/ui/note_paper.png` if provided, or falls back to a dark translucent panel matching the Pause screen.
+   - Standing near a note, door, checkpoint, or Cat NPC displays a `[W]` world prompt above it; pressing `W` or `Up Arrow` follows a clear priority order: close open note -> open nearby note -> transition through nearby door -> save checkpoint -> talk to Cat NPC.
+   - Doors (`Class = door` with `door_id`, `target_map`, and optional `target_door`) smoothly fade to the target room while preserving visited room states (collected Moons, crate positions, active Beast form) and multi-room checkpoint snapshots across death respawns.
+   - Press `W`, `Up Arrow`, `Space`, `Enter`, or `Esc` to close an open note panel and resume play.
+   - Renders note panels with optional `assets/ui/note_paper.png` if provided, or falls back to a dark translucent panel matching the Pause screen.
+   - Cat NPCs (`ts_main` tile 2, `assets/npc/ss_cat.png`, `assets/npc/cat_lines.cfg`) are non-colliding animated easter-egg companions that emit rising, fading random speech lines without immediate repeats when interacted with.
 
 ## Controls
 
@@ -48,9 +51,8 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 | `A` / `D` or `Left` / `Right` | Move Left / Right |
 | `Space` | Jump / Wall Jump / Bunny Hop / Close open note |
 | `Shift` | Air Dash |
-| `S` or `Down` | Drop through one-way platforms |
-| `W` | Interact with checkpoints, open/close notes, and navigate up in menus |
-| `Up` | Navigate up in menus |
+| `S` or `Down` | Drop through one-way platforms, slide down wall in Beast form, and navigate down in menus |
+| `W` or `Up` | Interact with doors, checkpoints, notes, Cat NPCs, and navigate up in menus |
 | `Enter` | Confirm menu selection / Close open note |
 | `R` | Hold to restart level from beginning |
 | `F3` | Toggle Diagnostic HUD, collider overlays, and hidden `ts_main` functional tiles |

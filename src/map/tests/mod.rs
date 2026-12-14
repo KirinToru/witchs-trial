@@ -9,3 +9,4 @@ mod test_parse_tmx_note_objects;
 mod test_note_text_wrapping;
 mod test_parse_tmx_light_objects;
 mod test_tsx_dynamic_tileset_loading;
+mod test_parse_tmx_door_objects_and_levels_cfg;

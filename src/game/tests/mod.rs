@@ -2,3 +2,6 @@ mod test_camera_viewport_clamping;
 mod test_hold_r_full_restart_vs_death_respawn;
 mod test_checkpoint_world_snapshot_moon_and_crates;
 mod test_ts_main_moon_and_crate_uv_and_light;
+mod test_door_transition_persists_room_state;
+mod test_cat_npc_lines_and_no_immediate_repeat;
+mod test_background_parallax_uv;

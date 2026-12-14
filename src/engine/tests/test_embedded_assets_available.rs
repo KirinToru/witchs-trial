@@ -1,6 +1,6 @@
 use crate::engine::assets;
 
-//------------[Verify Embedded Assets Load Witch Strips, anim.cfg, and Builtin TMX Maps]-------------------
+//------------[Verify Embedded Assets Load Witch Strips, NPC Assets, levels.cfg, and Bundled Maps]-------------------
 #[test]
 fn test_embedded_assets_available() {
     // 1. Verify bundled Witch animation PNG strips load with valid PNG headers
@@ -25,9 +25,23 @@ fn test_embedded_assets_available() {
     assert!(anim_cfg.contains("slide="));
     assert!(anim_cfg.contains("dash_freeze="));
 
-    // 3. Verify map list includes active bundled TMX files and excludes removed test_tilesets.tmx
+    // 3. Verify Cat NPC spritesheet, speech lines config, and campaign levels.cfg are bundled
+    let cat_bytes = assets::load_bytes("assets/npc/ss_cat.png")
+        .expect("assets/npc/ss_cat.png must load from disk or embedded bundle");
+    assert_eq!(&cat_bytes[0..4], &[0x89, b'P', b'N', b'G']);
+
+    let cat_lines = assets::load_string("assets/npc/cat_lines.cfg")
+        .expect("assets/npc/cat_lines.cfg must load from disk or embedded bundle");
+    assert!(!cat_lines.trim().is_empty());
+
+    let levels_cfg = assets::load_string("assets/maps/levels.cfg")
+        .expect("assets/maps/levels.cfg must load from disk or embedded bundle");
+    assert!(levels_cfg.contains("start=demo.tmx"));
+
+    // 4. Verify map list includes active bundled TMX files and excludes removed test maps
     let maps = assets::list_maps();
     assert!(maps.contains(&"demo.tmx".to_string()));
-    assert!(maps.contains(&"test_func.tmx".to_string()));
+    assert!(maps.contains(&"secret.tmx".to_string()));
     assert!(!maps.contains(&"test_tilesets.tmx".to_string()));
+    assert!(!maps.contains(&"test_func.tmx".to_string()));
 }

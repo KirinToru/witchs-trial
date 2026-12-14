@@ -408,7 +408,6 @@ impl GameSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuScreen {
     Main,
-    MapSelect,
     Settings,
     LevelComplete,
     Pause,

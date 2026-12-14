@@ -48,8 +48,7 @@ impl InputState {
         let mapped_keys: &[Key] = match key_code {
             PhysicalKey::Code(KeyCode::KeyA) | PhysicalKey::Code(KeyCode::ArrowLeft) => &[Key::Left],
             PhysicalKey::Code(KeyCode::KeyD) | PhysicalKey::Code(KeyCode::ArrowRight) => &[Key::Right],
-            PhysicalKey::Code(KeyCode::KeyW) => &[Key::Up, Key::Interact],
-            PhysicalKey::Code(KeyCode::ArrowUp) => &[Key::Up],
+            PhysicalKey::Code(KeyCode::KeyW) | PhysicalKey::Code(KeyCode::ArrowUp) => &[Key::Up, Key::Interact],
             PhysicalKey::Code(KeyCode::KeyS) | PhysicalKey::Code(KeyCode::ArrowDown) => &[Key::Down],
             PhysicalKey::Code(KeyCode::Space) => &[Key::Jump, Key::Confirm],
             PhysicalKey::Code(KeyCode::Enter) | PhysicalKey::Code(KeyCode::NumpadEnter) => &[Key::Confirm],

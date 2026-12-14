@@ -38,16 +38,31 @@ fn test_tsx_dynamic_tileset_loading() {
         assert_eq!(&img_bytes[0..4], &[0x89, b'P', b'N', b'G']);
     }
 
-    // 3. Verify production maps demo.tmx and test_func.tmx parse cleanly with decorative tiles intact
-    for map_file in ["assets/maps/demo.tmx", "assets/maps/test_func.tmx"] {
+    // 3. Verify all production maps in assets/maps/ (demo.tmx and secret.tmx) parse cleanly
+    for (map_file, expected_tilesets) in [
+        ("assets/maps/demo.tmx", 5usize),
+        ("assets/maps/secret.tmx", 3usize),
+    ] {
         let map = TmxMap::load_headless_from_file(map_file)
             .unwrap_or_else(|e| panic!("{} should load headlessly: {}", map_file, e));
 
-        assert_eq!(map.tilesets.len(), 5, "{} should load 5 TSX tilesets", map_file);
+        assert_eq!(
+            map.tilesets.len(),
+            expected_tilesets,
+            "{} should load {} TSX tilesets",
+            map_file,
+            expected_tilesets
+        );
         let functional_count = map.tilesets.iter().filter(|ts| ts.is_functional).count();
         let decorative_count = map.tilesets.iter().filter(|ts| !ts.is_functional).count();
         assert_eq!(functional_count, 1, "{} must have exactly one ts_main tileset", map_file);
-        assert_eq!(decorative_count, 4, "{} must have four decorative tilesets", map_file);
+        assert_eq!(
+            decorative_count,
+            expected_tilesets - 1,
+            "{} must have {} decorative tilesets",
+            map_file,
+            expected_tilesets - 1
+        );
 
         let decorative_visuals = map
             .visuals

@@ -1,5 +1,6 @@
 //! Hybrid asset loader preferring local disk overrides with embedded binary fallback.
 
+#[cfg(test)]
 use std::collections::BTreeSet;
 use std::path::Path;
 use include_dir::{include_dir, Dir};
@@ -18,6 +19,7 @@ fn normalize_embedded_path(path: &str) -> String {
 }
 
 //------------[Collect TMX filenames from an optional disk directory]-------------------
+#[cfg(test)]
 fn collect_disk_maps(dir: &Path, out: &mut BTreeSet<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -75,6 +77,7 @@ pub fn load_string(path: &str) -> Result<String, String> {
 }
 
 //------------[List sorted TMX map filenames merged from disk and embedded bundle]-------------------
+#[cfg(test)]
 pub fn list_maps() -> Vec<String> {
     let mut maps = BTreeSet::new();
 

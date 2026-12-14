@@ -4,6 +4,7 @@ use glam::Vec2;
 use crate::engine::{Texture, WgpuRenderer};
 use crate::map::{InteractiveKind, NoteObject, wrap_note_text};
 use super::Game;
+use super::npc::CAT_INTERACT_RADIUS;
 
 impl Game {
     //------------[Load optional background texture for note panel if present]-------------------
@@ -20,6 +21,44 @@ impl Game {
     //------------[Check whether a note panel is currently open]-------------------
     pub fn is_note_open(&self) -> bool {
         self.active_note.is_some()
+    }
+
+    //------------[Check whether any CatNpc currently has visible floating speech text]-------------------
+    pub(super) fn has_active_cat_speech(&self) -> bool {
+        self.cats
+            .iter()
+            .any(|cat| cat.speech_text.is_some() && cat.speech_timer > 0.0)
+    }
+
+    //------------[Find closest traversable door within interaction range of player]-------------------
+    pub(super) fn find_nearby_door(&self) -> Option<usize> {
+        let player_center = self.player.pos + self.player.size * 0.5;
+        let mut best: Option<(usize, f32)> = None;
+        for (idx, door) in self.map.doors.iter().enumerate() {
+            if door.target_map.is_empty() {
+                continue;
+            }
+            let door_center = door.pos + door.size * 0.5;
+            let dist = player_center.distance(door_center);
+            if dist <= 36.0 && best.is_none_or(|(_, best_dist)| dist < best_dist) {
+                best = Some((idx, dist));
+            }
+        }
+        best.map(|(idx, _)| idx)
+    }
+
+    //------------[Find closest CatNpc within interaction range of player]-------------------
+    pub(super) fn find_nearby_cat(&self) -> Option<usize> {
+        let player_center = self.player.pos + self.player.size * 0.5;
+        let mut best: Option<(usize, f32)> = None;
+        for (idx, cat) in self.cats.iter().enumerate() {
+            let cat_center = cat.pos + cat.size * 0.5;
+            let dist = player_center.distance(cat_center);
+            if dist <= CAT_INTERACT_RADIUS && best.is_none_or(|(_, best_dist)| dist < best_dist) {
+                best = Some((idx, dist));
+            }
+        }
+        best.map(|(idx, _)| idx)
     }
 
     //------------[Find closest note within interaction range of player]-------------------
@@ -167,6 +206,52 @@ impl Game {
                 Vec2::new(panel_pos.x + pad_x, line_y),
                 text_color,
                 body_scale,
+            );
+        }
+    }
+
+    //------------[Render rising and fading floating speech text above speaking CatNpc entities]-------------------
+    pub(super) fn render_cat_speech_overlays(&self, renderer: &mut WgpuRenderer, alpha: f32) {
+        let interp_camera = self.prev_camera_pos.lerp(self.camera_pos, alpha);
+        renderer.set_camera(interp_camera, self.viewport_size);
+
+        let scale = 0.75;
+        for cat in &self.cats {
+            let Some(text) = &cat.speech_text else {
+                continue;
+            };
+            if cat.speech_timer <= 0.0 || cat.speech_duration <= 0.0 {
+                continue;
+            }
+
+            let progress = (1.0 - (cat.speech_timer / cat.speech_duration)).clamp(0.0, 1.0);
+            // Hold full opacity during first half, then fade smoothly to zero in second half
+            let text_alpha = if progress <= 0.5 {
+                1.0
+            } else {
+                ((1.0 - progress) * 2.0).clamp(0.0, 1.0)
+            };
+            if text_alpha <= 0.01 {
+                continue;
+            }
+
+            let rise_px = progress * 18.0;
+            let text_size = WgpuRenderer::measure_debug_text(text, scale);
+            let text_x = cat.pos.x + (cat.size.x - text_size.x) * 0.5;
+            let text_y = cat.pos.y - text_size.y - 4.0 - rise_px;
+
+            // Subtle dark drop shadow keeps speech text crisp over bright tiles and dark rooms alike
+            renderer.draw_debug_text(
+                text,
+                Vec2::new(text_x + 1.0, text_y + 1.0),
+                [0.04, 0.04, 0.08, text_alpha * 0.85],
+                scale,
+            );
+            renderer.draw_debug_text(
+                text,
+                Vec2::new(text_x, text_y),
+                [0.98, 0.96, 0.90, text_alpha],
+                scale,
             );
         }
     }

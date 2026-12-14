@@ -5,10 +5,14 @@ use glam::Vec2;
 use crate::engine::{PointLight, Texture, WgpuRenderer};
 use crate::physics::AABB;
 
+pub mod doors;
+pub mod levels;
 pub mod lights;
 pub mod notes;
 pub mod parser;
 
+pub use doors::{DoorObject, extract_door_objects, normalize_map_path};
+pub use levels::LevelConfig;
 pub use lights::{
     DEFAULT_LIGHT_COLOR, DEFAULT_LIGHT_INTENSITY, DEFAULT_LIGHT_RADIUS, extract_light_objects,
 };
@@ -150,6 +154,7 @@ struct MapLayerBuilder {
     void_colliders: Vec<AABB>,
     spike_colliders: Vec<AABB>,
     crate_spawns: Vec<Vec2>,
+    cat_spawns: Vec<Vec2>,
     interactives: Vec<InteractiveTile>,
     lights: Vec<PointLight>,
     initial_spawn_pos: Vec2,
@@ -166,6 +171,7 @@ impl MapLayerBuilder {
             void_colliders: Vec::new(),
             spike_colliders: Vec::new(),
             crate_spawns: Vec::new(),
+            cat_spawns: Vec::new(),
             interactives: Vec::new(),
             lights: Vec::new(),
             initial_spawn_pos: Vec2::new(100.0, 100.0),
@@ -232,6 +238,8 @@ impl MapLayerBuilder {
                         activated: false,
                     });
                 }
+                // Technical Cat NPC spawn marker (ts_main tile 2, hidden outside F3)
+                2 => self.cat_spawns.push(pos),
                 3 => {
                     self.interactives.push(InteractiveTile {
                         pos,
@@ -240,6 +248,8 @@ impl MapLayerBuilder {
                         activated: false,
                     });
                 }
+                // Technical Door marker tile (ts_main tile 4, hidden outside F3; target comes from Class=door object)
+                4 => {}
                 5 => {
                     self.interactives.push(InteractiveTile {
                         pos,
@@ -292,8 +302,10 @@ pub struct TmxMap {
     pub void_colliders: Vec<AABB>,
     pub spike_colliders: Vec<AABB>,
     pub crate_spawns: Vec<Vec2>,
+    pub cat_spawns: Vec<Vec2>,
     pub interactives: Vec<InteractiveTile>,
     pub notes: Vec<NoteObject>,
+    pub doors: Vec<DoorObject>,
     pub lights: Vec<PointLight>,
     pub tilesets: Vec<LoadedTileset>,
 }
@@ -322,8 +334,10 @@ impl TmxMap {
             void_colliders: Vec::new(),
             spike_colliders: Vec::new(),
             crate_spawns,
+            cat_spawns: Vec::new(),
             interactives,
             notes: Vec::new(),
+            doors: Vec::new(),
             lights: Vec::new(),
             tilesets: Vec::new(),
         }
@@ -361,6 +375,7 @@ impl TmxMap {
         let one_way_platforms = merge_horizontal_colliders(&builder.one_way_coords, tile_size);
         let ice_colliders = merge_horizontal_colliders(&builder.ice_coords, tile_size);
         let notes = extract_note_objects(&content, tile_size, &tilesets);
+        let doors = extract_door_objects(&content);
         // Append custom light objects from <objectgroup> layers alongside tile 6 lights
         let mut lights = builder.lights;
         lights.extend(extract_light_objects(&content, tile_size));
@@ -406,8 +421,10 @@ impl TmxMap {
             void_colliders: builder.void_colliders,
             spike_colliders: builder.spike_colliders,
             crate_spawns: builder.crate_spawns,
+            cat_spawns: builder.cat_spawns,
             interactives: builder.interactives,
             notes,
+            doors,
             lights,
             tilesets,
         })
