@@ -5,3 +5,4 @@ mod test_ts_main_moon_and_crate_uv_and_light;
 mod test_door_transition_persists_room_state;
 mod test_cat_npc_lines_and_no_immediate_repeat;
 mod test_background_parallax_uv;
+mod test_checkpoint_sfx_and_saved_popup_on_multiple_checkpoints;

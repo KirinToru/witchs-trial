@@ -39,6 +39,7 @@ Navigate through precision platforming maps, avoid lethal void tiles and hazards
 5. **Interactive Notes (`NoteObject`), Doors (`DoorObject`), Checkpoints & Cat NPCs (`CatNpc`)**:
    - Readable instructional panels placed in Tiled `<objectgroup>` layers.
    - Standing near a note, door, checkpoint, or Cat NPC displays a `[W]` world prompt above it; pressing `W` or `Up Arrow` follows a clear priority order: close open note -> open nearby note -> transition through nearby door -> save checkpoint -> talk to Cat NPC.
+   - Activating any checkpoint with `W` or `Up Arrow` (including re-saving updated world state on a previously used checkpoint) saves your position, active Witch/Beast form, and multi-room world snapshot, plays the checkpoint save sound, and displays a rising, fading `"Saved"` popup above the checkpoint.
    - Doors (`Class = door` with `door_id`, `target_map`, and optional `target_door`) smoothly fade to the target room while preserving visited room states (collected Moons, crate positions, active Beast form) and multi-room checkpoint snapshots across death respawns.
    - Press `W`, `Up Arrow`, `Space`, `Enter`, or `Esc` to close an open note panel and resume play.
    - Renders note panels with optional `assets/ui/note_paper.png` if provided, or falls back to a dark translucent panel matching the Pause screen.

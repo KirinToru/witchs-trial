@@ -30,6 +30,20 @@ impl Game {
             .any(|cat| cat.speech_text.is_some() && cat.speech_timer > 0.0)
     }
 
+    //------------[Check whether any checkpoint Saved popup is currently visible]-------------------
+    pub(super) fn has_active_saved_popup(&self) -> bool {
+        self.saved_popups
+            .iter()
+            .any(|popup| popup.timer > 0.0 && popup.duration > 0.0)
+    }
+
+    //------------[Check whether a checkpoint already has an active Saved popup above it]-------------------
+    pub(super) fn has_saved_popup_at(&self, pos: Vec2) -> bool {
+        self.saved_popups
+            .iter()
+            .any(|popup| popup.timer > 0.0 && (popup.pos - pos).length_squared() < 1.0)
+    }
+
     //------------[Find closest traversable door within interaction range of player]-------------------
     pub(super) fn find_nearby_door(&self) -> Option<usize> {
         let player_center = self.player.pos + self.player.size * 0.5;
@@ -85,7 +99,7 @@ impl Game {
             }
             let item_center = item.pos + item.size * 0.5;
             let dist = player_center.distance(item_center);
-            if dist < 36.0 && best.is_none_or(|(_, best_dist)| dist < best_dist) {
+            if dist <= 36.0 && best.is_none_or(|(_, best_dist)| dist < best_dist) {
                 best = Some((idx, dist));
             }
         }
@@ -251,6 +265,51 @@ impl Game {
                 text,
                 Vec2::new(text_x, text_y),
                 [0.98, 0.96, 0.90, text_alpha],
+                scale,
+            );
+        }
+    }
+
+    //------------[Render rising and fading floating Saved text above activated checkpoints]-------------------
+    pub(super) fn render_saved_popups(&self, renderer: &mut WgpuRenderer, alpha: f32) {
+        let interp_camera = self.prev_camera_pos.lerp(self.camera_pos, alpha);
+        renderer.set_camera(interp_camera, self.viewport_size);
+
+        let label = "Saved";
+        let scale = 0.75;
+        let text_size = WgpuRenderer::measure_debug_text(label, scale);
+
+        for popup in &self.saved_popups {
+            if popup.timer <= 0.0 || popup.duration <= 0.0 {
+                continue;
+            }
+
+            let progress = (1.0 - (popup.timer / popup.duration)).clamp(0.0, 1.0);
+            // Hold full opacity during first half, then fade smoothly to zero in second half
+            let text_alpha = if progress <= 0.5 {
+                1.0
+            } else {
+                ((1.0 - progress) * 2.0).clamp(0.0, 1.0)
+            };
+            if text_alpha <= 0.01 {
+                continue;
+            }
+
+            let rise_px = progress * 18.0;
+            let text_x = popup.pos.x + (popup.size.x - text_size.x) * 0.5;
+            let text_y = popup.pos.y - text_size.y - 4.0 - rise_px;
+
+            // Subtle dark drop shadow keeps Saved text crisp in dark rooms and over bright tiles
+            renderer.draw_debug_text(
+                label,
+                Vec2::new(text_x + 1.0, text_y + 1.0),
+                [0.04, 0.04, 0.08, text_alpha * 0.85],
+                scale,
+            );
+            renderer.draw_debug_text(
+                label,
+                Vec2::new(text_x, text_y),
+                [0.82, 1.0, 0.72, text_alpha],
                 scale,
             );
         }

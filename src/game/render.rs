@@ -33,8 +33,12 @@ impl Game {
     //------------[Render full game frame across World, Overlay, and Ui phases]-------------------
     pub fn render(&self, renderer: &mut WgpuRenderer, alpha: f32) {
         self.render_world(renderer, alpha);
-        // Route F3 world boxes, open notes, and cat speech through Overlay for 100% brightness + PSX/CRT
-        if self.debug_mode || self.is_note_open() || self.has_active_cat_speech() {
+        // Route F3 world boxes, open notes, cat speech, and Saved popups through Overlay for 100% brightness + PSX/CRT
+        if self.debug_mode
+            || self.is_note_open()
+            || self.has_active_cat_speech()
+            || self.has_active_saved_popup()
+        {
             renderer.begin_overlay_phase();
             self.render_overlay(renderer, alpha);
         }
@@ -208,6 +212,7 @@ impl Game {
             if let Some(item) = self
                 .nearby_checkpoint
                 .and_then(|idx| self.map.interactives.get(idx))
+                && !self.has_saved_popup_at(item.pos)
             {
                 Self::draw_interact_badge(renderer, item.pos, item.size);
             }
@@ -219,13 +224,20 @@ impl Game {
         }
     }
 
-    //------------[Render full-brightness F3 world overlays, cat speech, and note panel for PSX/CRT pass]-------------------
+    //------------[Render full-brightness F3 world overlays, popups, cat speech, and note panel for PSX/CRT pass]-------------------
     pub fn render_overlay(&self, renderer: &mut WgpuRenderer, alpha: f32) {
-        if !self.debug_mode && !self.is_note_open() && !self.has_active_cat_speech() {
+        if !self.debug_mode
+            && !self.is_note_open()
+            && !self.has_active_cat_speech()
+            && !self.has_active_saved_popup()
+        {
             return;
         }
         if self.debug_mode {
             self.render_debug_world_overlays(renderer, alpha);
+        }
+        if self.has_active_saved_popup() {
+            self.render_saved_popups(renderer, alpha);
         }
         if self.has_active_cat_speech() {
             self.render_cat_speech_overlays(renderer, alpha);

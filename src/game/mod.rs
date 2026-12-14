@@ -30,6 +30,18 @@ pub struct RoomWorldState {
     pub crates: Vec<CrateSnapshot>,
 }
 
+// Duration in seconds for floating "Saved" checkpoint confirmation popup
+pub const SAVED_POPUP_DURATION: f32 = 1.5;
+
+// Floating world-space "Saved" notification anchored above an activated checkpoint
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedPopup {
+    pub pos: Vec2,
+    pub size: Vec2,
+    pub timer: f32,
+    pub duration: f32,
+}
+
 // Deferred map load request processed by App with GPU renderer access
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PendingMapTransition {
@@ -86,6 +98,7 @@ pub struct Game {
     pub nearby_door: Option<usize>,
     pub nearby_checkpoint: Option<usize>,
     pub nearby_cat: Option<usize>,
+    pub saved_popups: Vec<SavedPopup>,
     pub note_paper_texture: Option<Texture>,
 }
 
@@ -189,6 +202,7 @@ impl Game {
             nearby_door: None,
             nearby_checkpoint: None,
             nearby_cat: None,
+            saved_popups: Vec::new(),
             note_paper_texture,
         };
         game.snap_camera_to_player();
@@ -251,6 +265,7 @@ impl Game {
             nearby_door: None,
             nearby_checkpoint: None,
             nearby_cat: None,
+            saved_popups: Vec::new(),
             note_paper_texture: None,
         };
         game.snap_camera_to_player();
@@ -347,13 +362,58 @@ impl Game {
             .collect();
     }
 
-    //------------[Clear transient interaction prompts and active note state]-------------------
+    //------------[Clear transient interaction prompts, saved popups, and active note state]-------------------
     fn clear_interaction_state(&mut self) {
         self.active_note = None;
         self.nearby_note = None;
         self.nearby_door = None;
         self.nearby_checkpoint = None;
         self.nearby_cat = None;
+        self.saved_popups.clear();
+    }
+
+    //------------[Spawn or refresh floating Saved popup above an activated checkpoint]-------------------
+    fn spawn_or_refresh_saved_popup(&mut self, pos: Vec2, size: Vec2) {
+        // Refresh existing popup when re-saving at the same checkpoint instead of stacking duplicates
+        if let Some(existing) = self
+            .saved_popups
+            .iter_mut()
+            .find(|popup| (popup.pos - pos).length_squared() < 1.0)
+        {
+            existing.size = size;
+            existing.timer = SAVED_POPUP_DURATION;
+            existing.duration = SAVED_POPUP_DURATION;
+            return;
+        }
+        self.saved_popups.push(SavedPopup {
+            pos,
+            size,
+            timer: SAVED_POPUP_DURATION,
+            duration: SAVED_POPUP_DURATION,
+        });
+    }
+
+    //------------[Advance floating Saved popup fade timers and prune expired entries]-------------------
+    fn update_saved_popups(&mut self, dt: f32) {
+        for popup in &mut self.saved_popups {
+            popup.timer = (popup.timer - dt).max(0.0);
+        }
+        self.saved_popups.retain(|popup| popup.timer > 0.0);
+    }
+
+    //------------[Refresh nearby interactive target indices for W prompts and input priority]-------------------
+    fn refresh_nearby_targets(&mut self, can_interact: bool) {
+        if can_interact {
+            self.nearby_note = self.find_nearby_note();
+            self.nearby_door = self.find_nearby_door();
+            self.nearby_checkpoint = self.find_nearby_checkpoint();
+            self.nearby_cat = self.find_nearby_cat();
+        } else {
+            self.nearby_note = None;
+            self.nearby_door = None;
+            self.nearby_checkpoint = None;
+            self.nearby_cat = None;
+        }
     }
 
     //------------[Reset full level progress back to initial entry map and spawn]-------------------
@@ -628,7 +688,7 @@ impl Game {
             return;
         }
 
-        // Update animated cat NPCs and speech fade timers every simulation step
+        // Update animated cat NPCs, speech fade timers, and floating checkpoint Saved popups
         let cat_frame_count = self
             .cat_sprite
             .as_ref()
@@ -637,6 +697,7 @@ impl Game {
         for cat in &mut self.cats {
             cat.update(dt, cat_frame_count);
         }
+        self.update_saved_popups(dt);
 
         // Track nearest interactive targets before handling W priority
         let can_interact = !self.player.dead
@@ -644,26 +705,7 @@ impl Game {
             && !self.level_finished
             && self.pending_door_fade.is_none()
             && self.pending_map_transition.is_none();
-        self.nearby_note = if can_interact {
-            self.find_nearby_note()
-        } else {
-            None
-        };
-        self.nearby_door = if can_interact {
-            self.find_nearby_door()
-        } else {
-            None
-        };
-        self.nearby_checkpoint = if can_interact {
-            self.find_nearby_checkpoint()
-        } else {
-            None
-        };
-        self.nearby_cat = if can_interact {
-            self.find_nearby_cat()
-        } else {
-            None
-        };
+        self.refresh_nearby_targets(can_interact);
 
         // W interaction priority: 1. Open note -> 2. Enter door -> 3. Checkpoint (in player) -> 4. Cat NPC
         if can_interact && input.is_just_pressed(Key::Interact) {
@@ -766,9 +808,20 @@ impl Game {
                 self.checkpoint_map_path = self.current_map_path.clone();
                 self.checkpoint_room_states = self.room_states.clone();
                 self.checkpoint_snapshot = snap;
+                if let Some((cp_pos, cp_size)) = self.player.checkpoint_saved_tile.take() {
+                    self.spawn_or_refresh_saved_popup(cp_pos, cp_size);
+                }
                 self.player.checkpoint_just_saved = false;
             }
         }
+
+        // Refresh [W] prompt targets after player movement so badges match current frame position
+        let can_show_prompts = !self.player.dead
+            && self.fade_alpha < 0.95
+            && !self.level_finished
+            && self.pending_door_fade.is_none()
+            && self.pending_map_transition.is_none();
+        self.refresh_nearby_targets(can_show_prompts);
 
         // Smooth camera tracking clamped to map bounds (or centered on small maps)
         self.prev_camera_pos = self.camera_pos;

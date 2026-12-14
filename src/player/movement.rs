@@ -127,9 +127,35 @@ impl Player {
         }
 
         let player_center = self.pos + self.size * 0.5;
+
+        // Prioritize the closest Checkpoint in interaction range (<= 36 px) so each W press
+        // saves position/form/world snapshot, always emits Checkpoint SFX once, and triggers Saved popup
+        let mut closest_checkpoint: Option<(usize, f32)> = None;
+        for (idx, item) in interactives.iter().enumerate() {
+            if item.kind != InteractiveKind::Checkpoint {
+                continue;
+            }
+            let item_center = item.pos + item.size * 0.5;
+            let dist = player_center.distance(item_center);
+            if dist <= 36.0 && closest_checkpoint.is_none_or(|(_, best)| dist < best) {
+                closest_checkpoint = Some((idx, dist));
+            }
+        }
+
+        if let Some((cp_idx, _)) = closest_checkpoint {
+            let item = &mut interactives[cp_idx];
+            self.checkpoint_pos = item.pos;
+            self.checkpoint_form = self.form;
+            item.activated = true;
+            self.checkpoint_just_saved = true;
+            self.checkpoint_saved_tile = Some((item.pos, item.size));
+            self.pending_sfx.push(SfxEvent::Checkpoint);
+            return;
+        }
+
         for item in interactives.iter_mut() {
             let item_center = item.pos + item.size * 0.5;
-            if player_center.distance(item_center) >= 36.0 {
+            if player_center.distance(item_center) > 36.0 {
                 continue;
             }
             match item.kind {
@@ -138,23 +164,10 @@ impl Player {
                     self.checkpoint_form = self.form;
                     self.checkpoint_just_saved = true;
                 }
-                InteractiveKind::Checkpoint => {
-                    // Save position and current form (Witch or Beast) and chime when either changes
-                    if !item.activated
-                        || self.checkpoint_pos != item.pos
-                        || self.checkpoint_form != self.form
-                    {
-                        self.pending_sfx.push(SfxEvent::Checkpoint);
-                    }
-                    self.checkpoint_pos = item.pos;
-                    self.checkpoint_form = self.form;
-                    item.activated = true;
-                    self.checkpoint_just_saved = true;
-                }
                 InteractiveKind::LevelExit => {
                     item.activated = true;
                 }
-                InteractiveKind::Moon => {}
+                InteractiveKind::Checkpoint | InteractiveKind::Moon => {}
             }
         }
     }

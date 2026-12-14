@@ -19,7 +19,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 - Sub-stepped discrete AABB collision detection and merged horizontal collider generation to prevent ghost vertex snagging.
 - Custom rendering pipeline built on `wgpu`, supporting Vulkan, DirectX 12, Metal, and OpenGL.
 - Disk-and-embedded audio subsystem powered by `rodio 0.23.0` (`wav`/`vorbis`), supporting looping menu/level music via `Decoder::new_looped` with exact-position pause/resume, 14 `SfxEvent` cues backed by 12 cached `.wav` files (with `CratePush` -> `CrateDash` on a 280 ms cooldown and `NoteOpen` -> `MenuConfirm` fallbacks), independent `Music Volume` / `SFX Volume` sliders (0-100%), and silent headless fallback.
-- Interactive in-world notes (`NoteObject`) parsed from Tiled `<objectgroup>` layers and checkpoints: `[W]` prompts appear above nearby notes and checkpoints; pressing `W` opens notes while cleanly pausing simulation (supporting optional `assets/ui/note_paper.png` override) or saves the checkpoint position, active Witch/Beast form, and world snapshot (collected Moons and pushable crate states) across respawns.
+- Interactive in-world notes (`NoteObject`) parsed from Tiled `<objectgroup>` layers and checkpoints: `[W]` prompts appear above nearby notes and checkpoints; pressing `W` or `Up` opens notes while cleanly pausing simulation (supporting optional `assets/ui/note_paper.png` override) or saves the checkpoint position, active Witch/Beast form, and multi-room world snapshot (collected Moons and pushable crate states) while always playing the checkpoint save chime and displaying a rising, fading `"Saved"` popup above the checkpoint in the `Overlay` phase.
 - Standalone single-executable distribution via `include_dir`: all `assets/` are compiled directly into the binary with optional local disk override support and `settings.cfg` stored alongside the executable.
 - Fixed-timestep physics simulation with configurable tick rates (30 Hz to 300 Hz) and sub-frame interpolation, alongside dynamic timestep mode.
 - Full keyboard navigation across Main, Settings, Pause, and Level Complete screens.
@@ -44,7 +44,7 @@ The game emphasizes tight, responsive platforming kinematics, deterministic phys
 The project enforces strict code quality and unit test coverage adhering to the 1-test-per-file standard:
 
 ```bash
-# Run all 87 unit tests (engine: 10, game: 7, map: 12, menu: 13, physics: 5, player: 40)
+# Run all 88 unit tests (engine: 10, game: 8, map: 12, menu: 13, physics: 5, player: 40)
 cargo test
 
 # Run strict linter checks
