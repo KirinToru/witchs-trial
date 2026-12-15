@@ -6,8 +6,9 @@ use crate::map::{InteractiveKind, InteractiveTile};
 use crate::physics::AABB;
 use super::{
     BEAST_DASH_DURATION_MULT, BEAST_DASH_SPEED_MULT, BEAST_JUMP_MULT, BEAST_SPEED_MULT,
-    DASH_FREEZE_DURATION, ICE_ACCEL, ICE_FRICTION, ICE_SPEED_MULT, JUMP_CHARGE_MAX_TIME,
-    JUMP_CHARGE_MIN_RATIO, JUMP_PREP_DURATION, Player, PlayerForm, PlayerState, move_towards,
+    DASH_FREEZE_DURATION, ICE_ACCEL, ICE_FRICTION, ICE_SPEED_MULT, JUMP_CHARGE_GROUND_FRICTION,
+    JUMP_CHARGE_ICE_FRICTION, JUMP_CHARGE_MAX_TIME, JUMP_CHARGE_MIN_RATIO, JUMP_PREP_DURATION,
+    Player, PlayerForm, PlayerState, move_towards,
 };
 
 impl Player {
@@ -274,8 +275,31 @@ impl Player {
         move_x
     }
 
-    //------------[Apply ground, ice, and air horizontal acceleration and friction]-------------------
-    pub(super) fn apply_horizontal_movement(&mut self, dt: f32, move_x: f32) {
+    //------------[Check whether player is entering, holding, or releasing grounded jump charge]-------------------
+    fn should_use_charge_slide(&self, input: &InputState, one_way_platforms: &[AABB]) -> bool {
+        if !self.grounded || self.dash_timer > 0.0 {
+            return false;
+        }
+        // S + Space on a one-way platform drops through instead of crouch-charging
+        if input.is_pressed(Key::Down) && self.is_standing_on_one_way(one_way_platforms) {
+            return false;
+        }
+        if self.is_charging_jump {
+            return true;
+        }
+        let start_charge =
+            self.jump_buffer_timer > 0.0 || (self.auto_bhop && input.is_pressed(Key::Jump));
+        start_charge && input.is_pressed(Key::Jump)
+    }
+
+    //------------[Apply ground, ice, crouch-charge slide, and air horizontal movement]-------------------
+    pub(super) fn apply_horizontal_movement(
+        &mut self,
+        dt: f32,
+        input: &InputState,
+        move_x: f32,
+        one_way_platforms: &[AABB],
+    ) {
         if self.dash_timer > 0.0
             || self.wall_jump_lock_timer > 0.0
             || self.knockback_lock_timer > 0.0
@@ -283,12 +307,19 @@ impl Player {
             return;
         }
 
-        // Hold player stationary while charging a grounded jump, allowing direction aim
-        if self.is_charging_jump && self.grounded {
+        // Slide smoothly to a stop while crouch-charging a grounded jump, allowing aim without accelerating
+        if self.should_use_charge_slide(input, one_way_platforms) {
             if move_x != 0.0 {
                 self.facing = move_x.signum();
             }
-            self.vel.x = 0.0;
+            if input.is_pressed(Key::Jump) {
+                let charge_friction = if self.on_ice {
+                    JUMP_CHARGE_ICE_FRICTION
+                } else {
+                    JUMP_CHARGE_GROUND_FRICTION
+                };
+                self.vel.x = move_towards(self.vel.x, 0.0, charge_friction * dt);
+            }
             return;
         }
 
@@ -418,7 +449,7 @@ impl Player {
             .any(|plat| bottom <= plat.min.y + 4.0 && foot_probe.overlaps(plat))
     }
 
-    //------------[Launch player upward from a grounded charge jump with optional directional boost]-------------------
+    //------------[Launch player upward from a grounded charge jump while preserving slide momentum]-------------------
     fn launch_charged_jump(&mut self, move_x: f32, charge_ratio: f32) {
         let clamped_ratio = charge_ratio.clamp(0.0, 1.0);
         let strength = JUMP_CHARGE_MIN_RATIO + (1.0 - JUMP_CHARGE_MIN_RATIO) * clamped_ratio;
@@ -427,7 +458,8 @@ impl Player {
             self.ice_jump_active = true;
         }
 
-        // Grant immediate horizontal run-speed burst when holding A/D on release so gaps remain clearable
+        // Keep faster same-direction slide momentum when holding A/D, or grant run-speed launch boost;
+        // when releasing without directional input, preserve remaining crouch-slide velocity as-is
         if move_x != 0.0 {
             let dir = move_x.signum();
             let ice_mult = if self.ice_jump_active {
@@ -435,10 +467,28 @@ impl Player {
             } else {
                 1.0
             };
-            self.vel.x = dir * 250.0 * self.speed_multiplier() * ice_mult;
+            let target_launch_speed = 250.0 * self.speed_multiplier() * ice_mult;
+            let same_slide_dir = self.vel.x != 0.0 && self.vel.x.signum() == dir;
+            self.vel.x = if same_slide_dir {
+                dir * self.vel.x.abs().max(target_launch_speed)
+            } else {
+                dir * target_launch_speed
+            };
             self.facing = dir;
+            if !same_slide_dir {
+                self.is_bhopping = false;
+                self.bhop_velocity = 0.0;
+            }
+        }
+
+        // Keep airborne bhop state active when launching within the post-dash bhop window
+        let preserve_bhop = self.bhop_timer > 0.0 && self.is_bhopping && self.vel.x.abs() > 200.0;
+        if preserve_bhop {
+            self.bhop_velocity = self.vel.x;
+            self.is_bhopping = true;
         } else {
-            self.vel.x = 0.0;
+            self.is_bhopping = false;
+            self.bhop_velocity = 0.0;
         }
 
         self.vel.y = -520.0 * self.jump_multiplier() * strength;
@@ -450,7 +500,6 @@ impl Player {
         self.jump_buffer_timer = 0.0;
         self.wall_jump_buffer_timer = 0.0;
         self.bhop_timer = 0.0;
-        self.is_bhopping = false;
         self.jumps_count += 1;
         self.pending_sfx.push(SfxEvent::Jump);
     }
@@ -530,7 +579,6 @@ impl Player {
                 self.facing = move_x.signum();
             }
             if input.is_pressed(Key::Jump) {
-                self.vel.x = 0.0;
                 self.jump_charge_timer = (self.jump_charge_timer + dt).min(JUMP_CHARGE_MAX_TIME);
                 self.jump_buffer_timer = 0.0;
                 self.wall_jump_buffer_timer = 0.0;
@@ -549,14 +597,11 @@ impl Player {
                 if input.is_pressed(Key::Jump) {
                     self.is_charging_jump = true;
                     self.jump_charge_timer = 0.0;
-                    self.vel.x = 0.0;
                     if move_x != 0.0 {
                         self.facing = move_x.signum();
                     }
                     self.jump_buffer_timer = 0.0;
                     self.wall_jump_buffer_timer = 0.0;
-                    self.is_bhopping = false;
-                    self.bhop_timer = 0.0;
                 } else {
                     // Buffered tap released before landing executes an instant minimum-charge hop
                     self.launch_charged_jump(move_x, 0.0);

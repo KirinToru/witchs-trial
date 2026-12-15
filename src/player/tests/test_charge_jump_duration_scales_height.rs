@@ -4,7 +4,8 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use crate::engine::{InputState, SfxEvent};
 use crate::physics::AABB;
 use crate::player::{
-    BEAST_JUMP_MULT, JUMP_CHARGE_MAX_TIME, JUMP_CHARGE_MIN_RATIO, Player, PlayerForm, PlayerState,
+    BEAST_JUMP_MULT, JUMP_CHARGE_GROUND_FRICTION, JUMP_CHARGE_MAX_TIME, JUMP_CHARGE_MIN_RATIO,
+    Player, PlayerForm, PlayerState,
 };
 
 //------------[Simulate full jump trajectory and return (launch_vel_y, apex_height)]-------------------
@@ -26,25 +27,34 @@ fn measure_charged_jump(
     player.vel.x = 200.0;
     let start_y = player.pos.y;
 
-    // 1. Press Space to enter grounded JumpPrep charge -> must stop horizontal motion
+    // 1. Press Space to enter grounded JumpPrep charge -> decelerates smoothly without instant stop
     let mut input = InputState::new();
     input.on_key_event(PhysicalKey::Code(KeyCode::Space), ElementState::Pressed);
     player.update(dt, &input, &floor, &[], &[], &[], &[], &mut [], &mut []);
     assert!(player.is_charging_jump);
-    assert_eq!(player.vel.x, 0.0);
+    assert!(
+        (player.vel.x - (200.0 - JUMP_CHARGE_GROUND_FRICTION * dt)).abs() < 1e-3,
+        "First charge tick should decelerate by JUMP_CHARGE_GROUND_FRICTION * dt, got {}",
+        player.vel.x
+    );
     assert_eq!(player.state, PlayerState::JumpPrep);
     assert_eq!(player.jumps_count, 0);
 
-    // 2. Hold Space for requested charge duration while aiming left then right
+    // 2. Hold Space for requested charge duration while aiming left then releasing aim
     input.clear_frame_edges();
     let hold_ticks = (hold_duration / dt).round() as usize;
+    let mut prev_vx = player.vel.x;
     for tick in 0..hold_ticks {
         if tick == 0 {
             input.on_key_event(PhysicalKey::Code(KeyCode::KeyA), ElementState::Pressed);
         }
         player.update(dt, &input, &floor, &[], &[], &[], &[], &mut [], &mut []);
         assert!(player.is_charging_jump);
-        assert_eq!(player.vel.x, 0.0);
+        assert!(
+            player.vel.x <= prev_vx + 1e-4 && player.vel.x >= 0.0,
+            "Crouch slide velocity must decelerate monotonically without ground acceleration"
+        );
+        prev_vx = player.vel.x;
         assert_eq!(player.state, PlayerState::JumpPrep);
         if tick == 0 {
             assert_eq!(player.facing, -1.0);
@@ -89,7 +99,7 @@ fn test_charge_jump_duration_scales_height() {
     let (short_vy, short_h, short_vx) = measure_charged_jump(PlayerForm::Witch, 0.0, false);
     let (full_vy, full_h, full_vx) =
         measure_charged_jump(PlayerForm::Witch, JUMP_CHARGE_MAX_TIME, true);
-    let (over_vy, over_h, _) =
+    let (over_vy, over_h, over_vx) =
         measure_charged_jump(PlayerForm::Witch, JUMP_CHARGE_MAX_TIME * 3.0, false);
 
     assert!(
@@ -112,8 +122,13 @@ fn test_charge_jump_duration_scales_height() {
         full_h,
         short_h
     );
-    assert_eq!(short_vx, 0.0);
+    assert!(
+        short_vx > 180.0 && short_vx < 200.0,
+        "Short tap while running should keep most horizontal slide momentum, got {}",
+        short_vx
+    );
     assert_eq!(full_vx, 250.0);
+    assert_eq!(over_vx, 0.0);
 
     // 2. Full charge in Beast form hits exact Beast max impulse (-520 * 1.25 = -650)
     let (beast_vy, _, _) = measure_charged_jump(PlayerForm::Beast, JUMP_CHARGE_MAX_TIME, false);

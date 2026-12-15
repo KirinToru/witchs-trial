@@ -45,6 +45,8 @@ pub const DASH_FREEZE_DURATION: f32 = 0.15;
 // Experimental grounded charge-jump tuning constants
 pub const JUMP_CHARGE_MAX_TIME: f32 = 0.35;
 pub const JUMP_CHARGE_MIN_RATIO: f32 = 0.55;
+pub const JUMP_CHARGE_GROUND_FRICTION: f32 = 900.0;
+pub const JUMP_CHARGE_ICE_FRICTION: f32 = 180.0;
 
 pub struct Player {
     pub pos: Vec2,
@@ -266,7 +268,7 @@ impl Player {
         self.step_dash_impulse(dt);
 
         let move_x = self.read_horizontal_input(input);
-        self.apply_horizontal_movement(dt, move_x);
+        self.apply_horizontal_movement(dt, input, move_x, one_way_platforms);
         let is_wall_sliding = self.apply_wall_interaction(dt, input, move_x);
         self.try_jump_or_wall_jump(dt, input, move_x, was_on_ice, one_way_platforms);
         self.apply_gravity(dt, is_wall_sliding);
